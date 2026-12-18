@@ -1,151 +1,27 @@
 name: CI
-
-# The one required check: every Git LFS object is present and intact, every file has licence
-# metadata under REUSE 3.3, and the world pack passes Clockgrove's world-pack check at the commit
-# pinned in CLOCKGROVE_COMMIT (scripts/clockgrove.sh, the same command Factory and people run), and
-# the art inputs pass Assetgrove's checks and offline proof at ASSETGROVE_COMMIT (scripts/assetgrove.sh),
-# and the art passes Clockgrove's asset deploy gate (scripts/qualify.sh assets).
-# The `visual` job captures the Wave 4 golden states and runs the S6 browser journey (#13); a manual
-# run (workflow_dispatch) on main repeats the capture for the owner's digest comparison.
-#
-# When it runs: on every pull request and every merge-queue entry, once a day on main, and by hand.
-# Not on a push to main: main only moves through the merge queue, and the queue's run tests the very
-# commit that lands (the same SHA), so a push run tested it a second time. The daily run is what tells
-# main went red on its own (a new pin, toolchain or tool change upstream), and the base-failure check
-# Pendulum makes reads the check runs on main's commits, which the queue's runs are.
+# The one required check, `ci`. It runs the repository's own checks once package.json defines them; the scene's
+# Objectives grow it. GitHub's GPU runner `gpu-t4` (NVIDIA T4) is available to this repository for a job that needs a
+# real GPU.
 on:
   pull_request:
   merge_group:
-  schedule:
-    - cron: "43 11 * * *" # daily, 3:43 AM Pacific (PST)
   workflow_dispatch:
-
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
-
 jobs:
   ci:
-    runs-on: ubuntu-26.04
-    # The software-GPU slice alone takes 21–27 min on main since the lab's detail-level proofs (#113); 35 cancelled main mid-slice.
-    timeout-minutes: 50
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Check out with Git LFS objects
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          lfs: true
-
-      - name: Check every LFS object is present and intact
-        run: git lfs fsck --pointers --objects
-
-      - name: Lint REUSE compliance
-        uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0
-
-      # Claude Code reads .claude/skills and Codex and Copilot read .agents/skills: one set of skills,
-      # two copies that must not drift.
-      - name: Check the two skill copies are identical
-        run: diff -r .claude/skills .agents/skills
-
-      # Clockgrove's own toolchain (its .github/actions/toolchain): this Node.js, pnpm through
-      # Corepack. `scripts/clockgrove.sh check` fails when the pinned commit's engines.node differs.
-      - name: Set up Clockgrove's Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-
-      - name: Fetch and install the pinned Clockgrove
-        run: bash scripts/clockgrove.sh fetch
-
-      - name: Check the world pack against Clockgrove
-        run: bash scripts/clockgrove.sh check
-
-      # The pack check decodes each bound manifest but does not run the deploy gate: licence,
-      # provenance and human review of every asset, assets/reviewed equal to a fresh build, a current
-      # licence report and the approved golden scene.
-      - name: Check the art against Clockgrove's asset gates
-        run: bash scripts/qualify.sh assets
-
-      # The slice takes about 20 of the job's 28 minutes on the software GPU, so it runs where it
-      # decides what lands: in the merge queue, on the exact commit that will be main, and in the daily
-      # and manual runs. A pull request skips it: the queue draws the same slice on the commit that
-      # lands, and a red there sends the PR back (Pendulum gives its PRs a fix pass for it). To see the
-      # slice on a branch before queueing, run this workflow by hand on it (workflow_dispatch).
-      # In the queue, a change made only of reference images and Markdown can't change what it draws,
-      # so it skips; anything else, and any model under references/stevie/77-3d or
-      # references/ceiling-3d, runs it.
-      - name: Decide whether the change can affect the 3D slice
-        id: slice
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.merge_group.base_sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, lfs: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 26 }
+      - name: Repository checks
         run: |
-          if [ "$EVENT" = pull_request ]; then echo "run=false" >> "$GITHUB_OUTPUT"; echo "Pull requests skip the slice: the merge queue draws it on the commit that lands."; exit 0; fi
-          if [ "$EVENT" != merge_group ] || [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git fetch -q --depth=1 --no-tags origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD)
-          printf '%s\n' "$changed"
-          other=$(printf '%s\n' "$changed" | grep -vE '^(references|docs)/.*\.(png|jpe?g|webp|md)$' || true)
-          models=$(printf '%s\n' "$changed" | grep -E '^references/(stevie/77-3d|ceiling-3d)/' || true)
-          if [ -z "$changed" ] || [ -n "$other$models" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; echo "Only reference images and Markdown changed: the slice is skipped."; fi
-
-      - name: Draw the 3D look proof's slice on both backends (software GPU)
-        if: steps.slice.outputs.run == 'true'
-        run: bash scripts/clockgrove.sh slice
-
-      # Raccoon World's art inputs against Assetgrove at the commit pinned in ASSETGROVE_COMMIT: the
-      # bible's anchors and identity locks, the style profile match, the run forecasts and the offline proof. The model
-      # provider is scripted (art/proof/provider.mjs), so no key is passed and nothing is spent.
-      - name: Fetch and install the pinned Assetgrove
-        run: bash scripts/assetgrove.sh fetch
-
-      - name: Check the art inputs and run the offline art proof
-        run: bash scripts/assetgrove.sh check
-
-  # Raccoon World's Wave 4 visual qualification (#13), beside `ci` so its browser runs don't share
-  # ci's 50-minute limit. Captures are uploaded, never approved: approvals are committed by a person,
-  # or by an agent on the owner's delegation, in tests/visual/approved-captures.json.
-  visual:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 40
-    steps:
-      - name: Check out with Git LFS objects
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          lfs: true
-
-      - name: Set up Clockgrove's Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24.21.0
-          package-manager-cache: false
-
-      - name: Fetch and install the pinned Clockgrove
-        run: bash scripts/clockgrove.sh fetch
-
-      # The pinned checkout's own toolchain script: PostgreSQL 18.6, pgvector 0.8.7 and the system
-      # packages its Playwright Chromium needs.
-      - name: Install Clockgrove's PostgreSQL, pgvector and browser dependencies
-        run: bash .clockgrove/scripts/ci/toolchain.sh postgresql pgvector browser-deps
-
-      - name: Capture the golden states (both backends, three viewports)
-        run: bash scripts/qualify.sh capture
-
-      - name: Upload the captures for review
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: raccoon-world-captures
-          path: tests/visual/
-          if-no-files-found: ignore
-
-      # Independent of the capture: a capture failure (for example the known WebGL2 text-fringe
-      # flip, clockgrove/clockgrove#361) still runs the journey.
-      - name: Run the S6 browser journey
-        if: ${{ !cancelled() }}
-        run: bash scripts/qualify.sh journey
+          if [ ! -f package.json ]; then echo "no package.json yet"; exit 0; fi
+          npm ci
+          npm test --if-present
