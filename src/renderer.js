@@ -1,5 +1,5 @@
 import { defaultDirection, defaultWind } from "./controls.js";
-import { contactSize, shoreGeometry, vertexFloats } from "./objects.js";
+import { contactSize, shadowProjection, shoreGeometry, vertexFloats } from "./objects.js";
 import { weatherSceneWGSL } from "./scene.js";
 import { cloudNoise, sunDirection } from "./weather.js";
 import { createSwash } from "./swash.js";
@@ -264,20 +264,26 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
     highlightBlue = 1,
     azimuth,
   } = photography;
+  const projection = shadowProjection(azimuth);
+  const shadowConstants = {
+    shadowWidth: projection.width,
+    shadowCenterY: projection.centerY,
+    shadowSpan: projection.near - projection.far,
+  };
   const [redGain, greenGain, blueGain] = balance.map((gain) => gain * 2 ** exposure);
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
-    pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
+    pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea, ...shadowConstants } }),
     device.createRenderPipelineAsync({
       label: "objects",
       layout: "auto",
       vertex: { module: scene, entryPoint: "project", buffers },
-      fragment: { module: scene, entryPoint: "material", targets: [{ format: hdr }] },
+      fragment: { module: scene, entryPoint: "material", targets: [{ format: hdr }], constants: shadowConstants },
       depthStencil,
     }),
     device.createRenderPipelineAsync({
       label: "sunlight",
       layout: "auto",
-      vertex: { module: scene, entryPoint: "shadowVertex", buffers },
+      vertex: { module: scene, entryPoint: "shadowVertex", buffers, constants: shadowConstants },
       depthStencil,
     }),
     pipeline(accumulation, "resolve", { format: hdr }),
@@ -311,7 +317,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
     return buffer;
   }
   const shadowSize = quality === 0 ? [2048, 1024] : [4096, 2048];
-  const geometry = shoreGeometry(shadowSize);
+  const geometry = shoreGeometry(shadowSize, projection);
   const { visibleIndexCount } = geometry;
   const vertices = upload(geometry.vertices, GPUBufferUsage.VERTEX);
   const indices = upload(geometry.indices, GPUBufferUsage.INDEX);

@@ -1,4 +1,4 @@
-import { contactScale } from "./objects.js";
+import { contactScale, shadowProjection } from "./objects.js";
 import { bedWGSL } from "./shore.js";
 import { sprayWGSL } from "./spray.js";
 import { sunDirection, weatherWGSL } from "./weather.js";
@@ -6,13 +6,14 @@ import { sunDirection, weatherWGSL } from "./weather.js";
 // The last boulder's shadow reaches past -35 m along the sun axis.
 export const shadowDepth = {
   sun: sunDirection(5),
-  near: 50,
-  far: -50,
+  ...shadowProjection(),
 };
 
 const sharedSceneWGSL = /* wgsl */ `
+override shadowWidth: f32 = ${shadowDepth.width}.0;
+override shadowCenterY: f32 = ${shadowDepth.centerY};
 const shadowNear = ${shadowDepth.near}.0;
-const shadowSpan = shadowNear - (${shadowDepth.far}.0);
+override shadowSpan: f32 = ${shadowDepth.near - shadowDepth.far}.0;
 const sunRadius = 0.00465;
 const sunlight = vec3f(1.0, 0.48, 0.205);
 const pi = 3.14159265;
@@ -144,7 +145,8 @@ fn lightSpace(p: vec3f) -> vec3f {
   let sun = solarDirection();
   let right = normalize(vec3f(sun.z, 0, -sun.x));
   let up = cross(sun, right);
-  return vec3f(dot(p, right) / 16.0, (dot(p, up) + 0.5) / 4.0, (shadowNear - dot(p, sun)) / shadowSpan);
+  return vec3f(dot(p, right) / (0.5 * shadowWidth), (dot(p, up) - shadowCenterY) / 4.0,
+               (shadowNear - dot(p, sun)) / shadowSpan);
 }
 
 @vertex fn shadowVertex(@location(0) p: vec3f) -> @builtin(position) vec4f {
@@ -164,7 +166,7 @@ fn objectVisibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
   if (any(abs(q.xy) >= vec2f(0.99)) || q.z >= 1.0 || q.z <= 0.0) { return 1.0; }
 
   // Estimate blocker distance across the solar disc, then filter over its projected radius.
-  let scale = 1.0 / vec2f(32.0, 8.0);
+  let scale = 1.0 / vec2f(shadowWidth, 8.0);
   var gap = 0.0;
   var hits = 0.0;
   for (var i = 0; i < 5; i++) {
