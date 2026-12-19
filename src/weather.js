@@ -56,8 +56,7 @@ fn ambient(color: vec3f) -> vec3f {
 }
 
 fn cloudOrigin(p: vec3f) -> vec3f {
-  let wind = vec2f(sin(frame.wind.y), cos(frame.wind.y)) * frame.wind.x;
-  let drift = frame.settings.y * vec2f(1431, 2798) - frame.settings.x * wind;
+  let drift = frame.settings.y * vec2f(1431, 2798) - frame.cloudTravel;
   return p + vec3f(drift.x, 0, drift.y);
 }
 

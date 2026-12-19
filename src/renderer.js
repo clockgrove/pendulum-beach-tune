@@ -62,6 +62,7 @@ struct Frame {
   settings: vec4f,
   wind: vec4f,
   solar: vec4f,
+  cloudTravel: vec2f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -244,7 +245,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     pipeline(effects, "display", { format }),
   ]);
   const uniform = device.createBuffer({
-    size: 80,
+    size: 96,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const sampler = device.createSampler({
@@ -342,7 +343,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
   const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare, null, ...fields);
 
   let image, history, depth, depthView, layers, prefixes, resolved, pyramid, output;
-  let previous;
+  let previous, drift;
   let count = 0;
   let phase = 0;
   function resize() {
@@ -415,7 +416,16 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     if (failure) throw failure;
     resize();
     if (swash.update({ time, seed, wind, direction, distance, frozen })) uploadSwash();
-    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction, sun, clouds];
+    const angle = direction * (Math.PI / 180);
+    const vx = wind * Math.sin(angle);
+    const vz = wind * Math.cos(angle);
+    // The wind at the start of each live interval owns that interval.
+    // A frozen seek or a fresh timeline starts with constant wind from t=0.
+    if (frozen || (drift && time < drift.time)) drift = undefined;
+    const x = drift ? drift.x + (time - drift.time) * drift.vx : time * vx;
+    const z = drift ? drift.z + (time - drift.time) * drift.vz : time * vz;
+    if (!frozen) drift = { time, x, z, vx, vz };
+    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction, sun, clouds, frozen ? time : null];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;
       previous = pose;
@@ -444,11 +454,13 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
         quality,
         pixel,
         wind,
-        direction * (Math.PI / 180),
+        angle,
         offshore,
         fov,
         ...sunDirection(sun),
         clouds === "overcast" ? 2 : clouds === "scattered" ? 1 : 0,
+        x,
+        z,
       ]),
     );
 

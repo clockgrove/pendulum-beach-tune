@@ -51,8 +51,8 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
           wash: patch(60, 57, 37, 30),
         };
       }
-      async function sky(time, wind) {
-        renderer.render({ ...camera, pitch: 0.8, seed, time, wind, clouds: "scattered", frozen: true });
+      async function sky(time, wind, frozen = true) {
+        renderer.render({ ...camera, pitch: 0.8, seed, time, wind, clouds: "scattered", frozen });
         copy.drawImage(canvas, 0, 0);
         await renderer.done();
         return copy.getImageData(0, 0, 160, 90).data;
@@ -61,12 +61,21 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         const initial = await sky(12, 6);
         const shifted = await sky(12, 9);
         const sameDistance = await sky(18, 6);
+        const before = await sky(60, 6, false);
+        const edited = await sky(60, 20, false);
+        const advanced = await sky(61, 0, false);
+        const expected = await sky(19, 20); // 60 × 6 + 1 × 20 = 380 metres
         function difference(other) {
           let total = 0;
           for (let i = 0; i < shifted.length; i++) total += Math.abs(shifted[i] - other[i]);
           return total / shifted.length;
         }
-        return { moved: difference(initial), matched: difference(sameDistance) };
+        return {
+          moved: difference(initial),
+          matched: difference(sameDistance),
+          continuous: before.every((value, i) => value === edited[i]),
+          integrated: advanced.every((value, i) => value === expected[i]),
+        };
       }
       async function windResponse() {
         // Keep the breaking waves, whitecaps and camera identical in the control.
@@ -126,6 +135,8 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
     assert.ok(strong.foam > moderate.foam + 30, "more white water spreads over the sand in a gale");
     assert.ok(motion.moved > 3, "the sky changes with wind speed");
     assert.ok(motion.matched < 1, "equal wind travel gives the same clouds");
+    assert.ok(motion.continuous, "changing wind at 60 seconds leaves the clouds in place");
+    assert.ok(motion.integrated, "one second of stronger wind adds 20 metres to the previous 360");
     assert.deepEqual(restored, day, "changing weather clears the previous temporal samples");
     for (const region of ["sky", "beach", "glitter", "wash"]) {
       assert.ok(dusk[region][0] < 0.8 * day[region][0], region + " darkens at dusk");
