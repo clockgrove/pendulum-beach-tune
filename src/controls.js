@@ -44,6 +44,11 @@ export class Camera {
       this.yaw = 22 * degree;
       this.distance = 0.85;
       this.toggleHeight();
+    } else if (view === "swash") {
+      this.offshore = -2.2;
+      this.yaw = 18 * degree;
+      this.pitch = -9 * degree;
+      this.toggleHeight();
     } else if (view === "shore") {
       this.yaw = -8 * degree;
       this.pitch = -14 * degree;

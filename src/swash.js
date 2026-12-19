@@ -1,0 +1,217 @@
+import { bedHeight, rocks } from "./shore.js";
+
+const g = 9.81;
+const spacing = 0.2;
+const width = 80;
+const height = 120;
+const size = width * height;
+const x0 = -6;
+const ticks = 40;
+const halfLength = height * spacing / 2;
+
+function terrain(x, z) {
+  let y = bedHeight(x, z);
+  for (const rock of rocks) {
+    const dx = x - rock.x;
+    const dz = z - rock.z;
+    if (Math.abs(dx) + Math.abs(dz) > rock.width + rock.depth) continue;
+    const c = Math.cos(rock.yaw);
+    const s = Math.sin(rock.yaw);
+    const u = 2 * (c * dx + s * dz) / rock.width;
+    const v = 2 * (c * dz - s * dx) / rock.depth;
+    const r = 1 - u * u - v * v;
+    if (r > 0) y = Math.max(y, rock.base + rock.height * 0.5 * (1 + Math.sqrt(r)));
+  }
+  return y;
+}
+
+// Same wind basis, world offset and deep-water spectrum as sea() in scene.js.
+// Only the incident characteristics enter the grid. Keep a background swell
+// when the local wind blows out to sea.
+function incident(seed, wind, direction) {
+  const waves = [];
+  for (const [k, angle, amplitude] of [
+    [0.37, 0.31, 0.185], [0.59, -0.49, 0.106], [0.83, 0.04, 0.089], [1.13, 0.78, 0.058],
+    [1.41, -0.21, 0.043], [1.76, 0.47, 0.038], [2.29, -0.94, 0.029], [2.82, 0.17, 0.018],
+  ]) {
+    const theta = direction * Math.PI / 180 - angle;
+    const x = Math.sin(theta);
+    const z = Math.cos(theta);
+    const strength = 0.11 + 0.89 * 2 * wind / (14 + wind) * Math.max(0, -x);
+    const phase = k * (-Math.abs(x) * (x0 + (width - 1) * spacing + 31.7 * seed) + z * 73.1 * seed);
+    waves.push({ phase, kz: k * z, omega: Math.sqrt(g * k), amplitude: amplitude * strength });
+  }
+  return waves;
+}
+
+export function createSwash() {
+  const field = () => new Float32Array(size);
+  const bed = field(), depth = field(), vx = field(), vz = field();
+  const breaking = field(), wetness = field(), speed = field();
+  const dh = field(), mx = field(), mz = field(), bubbles = field();
+  const state = { width, height, x0, spacing, depth, vx, vz, breaking, wetness, bed, update };
+  let tick, waves, variance, lastSeed, lastWind, lastDirection, maxSpeed;
+
+  function place(z0, reset) {
+    const shift = reset ? 0 : Math.round((z0 - state.z0) / spacing);
+    for (const a of [depth, vx, vz, breaking, wetness, speed]) {
+      if (!reset) a.copyWithin(Math.max(0, -shift * width), Math.max(0, shift * width));
+    }
+    state.z0 = z0;
+    state.boundaryVolume = 0;
+    maxSpeed = 0;
+    for (let j = 0; j < height; j++) {
+      for (let i = j * width; i < (j + 1) * width; i++) {
+        bed[i] = terrain(x0 + (i % width) * spacing, z0 + j * spacing);
+        if (reset || j + shift < 0 || j + shift >= height) {
+          depth[i] = Math.max(0, -bed[i]);
+          vx[i] = vz[i] = breaking[i] = 0;
+          wetness[i] = depth[i] > 0 ? 1 : 0;
+          speed[i] = Math.sqrt(g * depth[i]);
+        }
+        maxSpeed = Math.max(maxSpeed, speed[i]);
+      }
+    }
+  }
+
+  // Hydrostatic reconstruction at the higher sill keeps a lake at rest,
+  // including at dry rock faces. Rusanov splits the flux into two one-way
+  // discharges, each carrying its own momentum and entrained air.
+  function face(i, j, u, momentum) {
+    const rise = bed[j] - bed[i];
+    const left = Math.max(0, depth[i] - Math.max(0, rise));
+    const right = Math.max(0, depth[j] + Math.min(0, rise));
+    if (left + right === 0) return;
+    // Limit numerical diffusion of the short, shoaling crests while
+    // keeping both split discharges one-way even in supercritical flow.
+    const a = Math.max(Math.abs(u[i]), Math.abs(u[j]), 0.55 * Math.max(speed[i], speed[j]));
+    const l = 0.5 * left * (u[i] + a);
+    const r = 0.5 * right * (u[j] - a);
+    const q = l + r;
+    const qx = l * vx[i] + r * vx[j];
+    const qz = l * vz[i] + r * vz[j];
+    const air = l * breaking[i] + r * breaking[j];
+    dh[i] -= q;
+    dh[j] += q;
+    mx[i] -= qx;
+    mx[j] += qx;
+    mz[i] -= qz;
+    mz[j] += qz;
+    bubbles[i] -= air;
+    bubbles[j] += air;
+    // Pressure after balancing the bed step on either side.
+    const force = 0.25 * g * (left * left - right * right);
+    momentum[i] += force;
+    momentum[j] += force;
+
+    // The compressive jump at a steep, depth-limited bore entrains air.
+    const jump = Math.abs(left - right);
+    const compression = u[i] - u[j];
+    if (compression > 0.05 && jump > 0.05 * (left + right) + 0.002) {
+      const source = compression * jump * 4;
+      bubbles[i] += source;
+      bubbles[j] += source;
+    }
+  }
+
+  function step(time, dt) {
+    dh.fill(0);
+    mx.fill(0);
+    mz.fill(0);
+    bubbles.fill(0);
+    let inward = 0;
+    for (let j = 0; j < height; j++) {
+      const end = (j + 1) * width - 1;
+      for (let i = j * width; i <= end; i++) {
+        if (i < end) face(i, i + 1, vx, mx);
+        if (j + 1 < height) face(i, i + width, vz, mz);
+      }
+
+      // Prescribe u - 2c for an incoming simple wave and let u + 2c
+      // transmit the outgoing backwash. Limit incident height at shoaling.
+      const z = state.z0 + j * spacing;
+      let elevation = 0, along = 0;
+      for (const wave of waves) {
+        const c = Math.cos(wave.phase + wave.kz * z - wave.omega * time);
+        const eta = wave.amplitude * (c + 0.12 * (2 * c * c - 1));
+        elevation += eta;
+        along += eta * g * wave.kz / wave.omega;
+      }
+      const d = -bed[end];
+      if (d <= 0) continue;
+      const rest = Math.sqrt(g * d);
+      // Compensate the mean onshore mass transport of the incident waves.
+      // A simple wave carries 3 c <eta²> / (4 d) to second order.
+      elevation -= 0.75 * variance * d / (d * d + variance / 0.65 ** 2);
+      const incoming = Math.sqrt(g * (d + 0.65 * d * Math.tanh(elevation / (0.65 * d)))) - rest;
+      const outgoing = vx[end] + 2 * (Math.sqrt(g * depth[end]) - rest);
+      const u = 0.5 * outgoing - 2 * incoming;
+      const h = (rest + 0.25 * outgoing + incoming) ** 2 / g;
+      const q = u < 0 ? u * h : u * depth[end];
+      inward -= q;
+      dh[end] -= q;
+      mx[end] += 0.5 * g * (depth[end] ** 2 - h ** 2) - q * u;
+      mz[end] -= q * (q < 0 ? along : vz[end]);
+      if (q > 0) bubbles[end] -= q * breaking[end];
+    }
+    state.boundaryVolume += inward * dt * spacing;
+    const ratio = dt / spacing;
+    maxSpeed = 0;
+    for (let i = 0; i < size; i++) {
+      const h = depth[i];
+      const next = h + ratio * dh[i];
+      depth[i] = next;
+      wetness[i] = next > 0.002 ? 1 : Math.max(0, wetness[i] - dt / 12);
+      if (next < 0.0001) {
+        vx[i] = vz[i] = breaking[i] = speed[i] = 0;
+        continue;
+      }
+      const u = (h * vx[i] + ratio * mx[i]) / next;
+      const v = (h * vz[i] + ratio * mz[i]) / next;
+      // Semi-implicit quadratic bottom drag dominates in the last millimetres.
+      const drag = 1 + dt * 0.005 * Math.sqrt(u * u + v * v) / next;
+      vx[i] = u / drag;
+      vz[i] = v / drag;
+      speed[i] = Math.sqrt(g * next) + Math.max(Math.abs(vx[i]), Math.abs(vz[i]));
+      maxSpeed = Math.max(maxSpeed, speed[i]);
+      breaking[i] = Math.min(1, (h * breaking[i] + ratio * bubbles[i]) / next) / (1 + dt * 1.4);
+    }
+  }
+
+  function update({ time, seed, wind, direction, distance }) {
+    const target = Math.round(time * ticks);
+    const offset = Math.abs(distance - (state.z0 + halfLength));
+    const reset = !waves || offset >= halfLength || seed !== lastSeed || wind !== lastWind || direction !== lastDirection ||
+      target < tick || target - tick > 2 * ticks;
+    const move = offset > 4;
+    if (!reset && !move && target === tick) return false;
+    // Count down a bounded interval even when the absolute time is too
+    // large for consecutive tick numbers to be representable.
+    const window = 20 * ticks;
+    let steps = target - tick;
+    if (reset) {
+      steps = 10 * ticks + ((target % window) + window) % window;
+      waves = incident(seed, wind, direction);
+      variance = waves.reduce((sum, wave) => sum + 0.5 * wave.amplitude ** 2, 0);
+      lastSeed = seed;
+      lastWind = wind;
+      lastDirection = direction;
+    }
+    if (reset || move) place(Math.round(distance / 4) * 4 - halfLength, reset);
+    tick = target;
+    while (steps > 0) {
+      let remaining = 1 / ticks;
+      while (remaining > 0) {
+        // The two-dimensional CFL bound also limits the sum of the four
+        // outgoing discharges to less than the cell's available water.
+        const dt = Math.min(remaining, 0.4 * spacing / maxSpeed);
+        step((target - steps) / ticks + 1 / ticks - remaining, dt);
+        remaining -= dt;
+      }
+      steps--;
+    }
+    return true;
+  }
+
+  return state;
+}
