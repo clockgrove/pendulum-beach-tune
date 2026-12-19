@@ -75,6 +75,19 @@ struct Frame {
 }
 `;
 
+const temporal = `
+@group(0) @binding(0) var history: texture_2d_array<f32>;
+
+@fragment fn resolve(point: ScreenPoint) -> @location(0) vec4f {
+  let count = textureNumLayers(history);
+  var total = vec4f(0);
+  for (var i = 0u; i < count; i++) {
+    total += textureLoad(history, vec2i(point.position.xy), i, 0);
+  }
+  return total / f32(count);
+}
+`;
+
 const post = `
 @group(0) @binding(0) var hdr: texture_2d<f32>;
 @group(0) @binding(1) var linear: sampler;
@@ -139,9 +152,9 @@ export async function createRenderer(canvas, requestedTier) {
   context.configure({ device, format });
 
   const scene = device.createShaderModule({ code: vertex + trace });
+  const accumulation = device.createShaderModule({ code: vertex + temporal });
   const effects = device.createShaderModule({ code: vertex + post });
   const hdr = "rgba16float";
-  const blend = { srcFactor: "constant", dstFactor: "one-minus-constant" };
   function pipeline(module, entryPoint, target) {
     return device.createRenderPipelineAsync({
       label: entryPoint,
@@ -150,8 +163,9 @@ export async function createRenderer(canvas, requestedTier) {
       fragment: { module, entryPoint, targets: [target] },
     });
   }
-  const [accumulate, highlights, reduce, display] = await Promise.all([
-    pipeline(scene, "trace", { format: hdr, blend: { color: blend, alpha: blend } }),
+  const [shade, resolve, highlights, reduce, display] = await Promise.all([
+    pipeline(scene, "trace", { format: hdr }),
+    pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
     pipeline(effects, "display", { format }),
@@ -171,9 +185,9 @@ export async function createRenderer(canvas, requestedTier) {
       entries: resources.map((resource, binding) => ({ binding, resource })),
     });
   }
-  const camera = bindings(accumulate, { buffer: uniform });
+  const camera = bindings(shade, { buffer: uniform });
 
-  let image, history, pyramid, output;
+  let image, history, layers, prefixes, resolved, pyramid, output;
   let previous;
   let count = 0;
   let phase = 0;
@@ -188,6 +202,20 @@ export async function createRenderer(canvas, requestedTier) {
     canvas.width = width;
     canvas.height = height;
     image?.destroy();
+    history?.destroy();
+    history = device.createTexture({
+      size: [width, height, samples],
+      format: hdr,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    });
+    layers = [];
+    prefixes = [];
+    // After a reset only the first few phases belong to the current view.
+    for (let i = 0; i < samples; i++) {
+      layers.push(history.createView({ dimension: "2d", baseArrayLayer: i, arrayLayerCount: 1 }));
+      const view = history.createView({ dimension: "2d-array", arrayLayerCount: i + 1 });
+      prefixes.push(bindings(resolve, view));
+    }
     const mipLevelCount = 1 + Math.floor(Math.log2(Math.max(width, height)));
     image = device.createTexture({
       size: [width, height],
@@ -195,8 +223,8 @@ export async function createRenderer(canvas, requestedTier) {
       mipLevelCount,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
-    history = image.createView({ mipLevelCount: 1 });
-    let source = history;
+    resolved = image.createView({ mipLevelCount: 1 });
+    let source = resolved;
     pyramid = [];
     for (let level = 1; level < mipLevelCount; level++) {
       const program = level === 1 ? highlights : reduce;
@@ -217,7 +245,6 @@ export async function createRenderer(canvas, requestedTier) {
       previous = pose;
     }
     const [dx, dy] = jitter[phase];
-    phase = (phase + 1) % samples;
     const w = image.width,
       h = image.height;
     // Keep at least 36 degrees across so the sun stays in the portrait frame.
@@ -242,12 +269,12 @@ export async function createRenderer(canvas, requestedTier) {
     );
 
     const encoder = device.createCommandEncoder();
-    function draw(program, view, group, weight = 1) {
+    function draw(program, view, group) {
       const pass = encoder.beginRenderPass({
         colorAttachments: [
           {
             view,
-            loadOp: weight === 1 ? "clear" : "load",
+            loadOp: "clear",
             storeOp: "store",
             clearValue: [0, 0, 0, 0],
           },
@@ -255,13 +282,14 @@ export async function createRenderer(canvas, requestedTier) {
       });
       pass.setPipeline(program);
       pass.setBindGroup(0, group);
-      if (program === accumulate) pass.setBlendConstant([weight, weight, weight, weight]);
       pass.draw(3);
       pass.end();
     }
-    // Exact running mean for frozen captures, then bounded history for moving water.
+    // Replace the previous sample at this jitter offset so each phase keeps equal weight.
+    draw(shade, layers[phase], camera);
+    phase = (phase + 1) % samples;
     count = Math.min(count + 1, samples);
-    draw(accumulate, history, camera, 1 / count);
+    draw(resolve, resolved, prefixes[count - 1]);
     for (const { program, view, group } of pyramid) draw(program, view, group);
     draw(display, context.getCurrentTexture().createView(), output);
     device.queue.submit([encoder.finish()]);
