@@ -469,11 +469,11 @@ fn shadeSand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool
 
   // Interference between neighbouring wind directions splits and ends crests.
   // Shape the lee face after blending so it disappears where the waves cancel.
-  let k = vec2f(39.0, 6.2);
-  let l = vec2f(30.5, 2.1);
+  let k = vec2f(39.0, 10.2);
+  let l = vec2f(30.5, 6.1);
   let bend = 4.6 * drift.x + 1.6 * meander.x + 0.38 * small.x;
   let phase = vec2f(dot(p, k), dot(p, l)) + bend + vec2f(10.0, -12.0) * wind.x;
-  let blend = smoothstep(-0.42, 0.42, pocket + 0.28 * meander.x);
+  let blend = smoothstep(-0.26, 0.26, pocket + 0.28 * meander.x);
   let weights = vec2f(1.0 - blend, blend);
   let wave = dot(weights, sin(phase));
   let crest = dot(weights, cos(phase));
@@ -498,8 +498,11 @@ fn shadeSand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool
   let damp = select(wet, smoothstep(0.0, 0.76, wet), local);
   let exposed = select(0.0, 1.0 - cover, local);
   let contrast = 1.0 - 0.78 * damp * exposed;
-  let relief = ridge * gradient + 0.031 * drift.yz + 0.036 * meander.yz
-             + 0.033 * small.yz + 0.098 * contrast * grains;
+  // Grains on the lee face lie in the shadow of the crest. Let their
+  // colour vary without turning each grain back towards the low sun.
+  let relief = (1.0 + 1.1 * dry) * ridge * gradient
+             + (1.0 - 0.55 * dry) * (0.031 * drift.yz + 0.036 * meander.yz + 0.033 * small.yz)
+             + mix(0.098, 0.016, dry) * contrast * grains;
   // As the smaller wind detail disappears, retain irregular, broad variations
   // in the dry sand instead of leaving the crossing bank waves in isolation.
   let driftMap = field(hit * 0.12, footprint * 0.12);
@@ -508,15 +511,17 @@ fn shadeSand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool
   let banks = mix(filteredBed(hit, footprint).yz, distant, dry * smoothstep(0.035, 0.56, footprint));
   let slopes = -banks + (0.09 + 0.91 * dry) * relief + 1.6 * cover * ridge * gradient;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
-  let direct = mix(4.0 * sunlight * max(dot(n, sun), 0.0),
-                   vec3f(1.26, 1.02, 0.72) * max(dot(n, refractedSun()), 0.0), cover);
-  let fill = mix(vec3f(0.23, 0.27, 0.35), vec3f(0.245, 0.255, 0.30), cover);
+  let beam = mix(4.0 * sunlight, vec3f(2.15, 1.54, 0.68), dry);
+  let direct = mix(beam * max(dot(n, sun), 0.0),
+                   vec3f(1.58, 1.02, 0.80) * max(dot(n, refractedSun()), 0.0), cover);
+  let skyFill = mix(vec3f(0.23, 0.27, 0.35), vec3f(0.15, 0.163, 0.22), dry);
+  let fill = mix(skyFill, vec3f(0.245, 0.255, 0.30), cover);
   let diffuse = ambient(fill) + light * direct;
   let saturated = select(vec3f(0.105, 0.069, 0.046), vec3f(0.079, 0.071, 0.055), local);
   let bedColor = mix(saturated, vec3f(0.218, 0.134, 0.083), cover);
-  let albedo = mix(vec3f(0.34, 0.236, 0.138), bedColor, damp);
+  let albedo = mix(vec3f(0.34, 0.227, 0.125), bedColor, damp);
   let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18
-              + mix(0.16 * small.x + 0.91 * contrast * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
+              + mix(0.16 * small.x + mix(0.91, 0.42, dry) * contrast * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
     let origin = vec3f(hit.x, 0, hit.y);
@@ -772,7 +777,7 @@ fn causticLight(bottom: vec2f, depth: f32, velocity: vec2f, time: f32, span: f32
   let ripple = carried(p * 14.0 + 0.6 * rolls.x, velocity * 14.0, time, span * 14.0);
   let wave = carried(p * 37.0 + ripple.x, velocity * 37.0, time, span * 37.0);
   let crossWave = carried(p.yx * 23.0 + rolls.x + 0.35 * wave.x, velocity.yx * 23.0, time, span * 23.0);
-  let q = p * vec2f(13, 10) + vec2f(ripple.x, rolls.x) + 0.45 * vec2f(wave.x, crossWave.x);
+  let q = p * vec2f(13, 10) + 0.75 * vec2f(ripple.x, rolls.x) + 0.22 * vec2f(wave.x, crossWave.x);
   let cell = vec2i(floor(q));
   var nearest = 4.0;
   var second = 4.0;
@@ -787,11 +792,11 @@ fn causticLight(bottom: vec2f, depth: f32, velocity: vec2f, time: f32, span: f32
     }
   }
   // Broaden the focal line under a pixel footprint, preserving its integral.
-  let line = 0.028 + 0.018 * crossWave.x;
+  let line = 0.062 + 0.043 * crossWave.x;
   let width = sqrt(line * line + 400.0 * span * span);
   let gap = (sqrt(second) - sqrt(nearest)) / width;
   let ridge = line / width * (exp(-gap * gap) + 0.085 * exp(-0.06 * gap * gap));
-  let strength = 3.4 + 2.7 * wave.x + 2.0 * ripple.x;
+  let strength = 5.6 + 3.8 * wave.x + 3.3 * ripple.x;
   return lit * (1.0 + focus * (strength * ridge - 0.32));
 }
 
