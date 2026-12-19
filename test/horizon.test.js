@@ -24,7 +24,7 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
-    const samples = await page.evaluate(async () => {
+    const { samples, views } = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
       const canvas = document.querySelector("canvas");
@@ -41,7 +41,18 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
         await renderer.done();
         samples.push(Array.from(copy.getImageData(32, 15, 1, 2).data));
       }
-      return samples;
+      // The gap between the headland and two offshore stacks moves
+      // right as we walk north with the same heading.
+      const views = [];
+      for (const distance of [0, 24]) {
+        const options = viewOptions("?t=12&clouds=overcast");
+        renderer.render({ ...new Camera(), ...options, distance, yaw: 0.25, pitch: 0.037, fov: 0.205, frozen: true });
+        copy.drawImage(canvas, 0, 0);
+        await renderer.done();
+        const row = copy.getImageData(0, 20, 64, 1).data;
+        views.push(Array.from(row.filter((_, i) => i % 4 === 1)));
+      }
+      return { samples, views };
     });
     for (const rgba of samples) {
       for (let c = 0; c < 3; c++) {
@@ -49,6 +60,9 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
         assert.ok(Math.abs(rgba[c] - rgba[c + 4]) <= 1, `sky and sand differ beyond dithering: ${rgba}`);
       }
     }
+    const [beach, north] = views;
+    assert.ok(beach[45] > beach[38] + 50 && beach[45] > beach[52] + 50, "sky between the two stacks");
+    assert.ok(beach[48] > north[48] + 50 && north[58] > north[48] + 50, "stack shifts as the eye moves");
   } finally {
     await browser.close();
   }
