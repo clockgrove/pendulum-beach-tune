@@ -65,24 +65,22 @@ export function createSwash() {
     }
   }
 
-  // Moving the control volume also moves water across its boundaries.
-  function measureGrid() {
+  // Positive shifts shed the first rows, negative shifts the last.
+  function edgeVolume(rows) {
+    const count = Math.min(height, Math.abs(rows)) * width;
+    const start = rows < 0 ? size - count : 0;
     let excess = 0;
-    maxSpeed = 0;
-    for (let i = 0; i < size; i++) {
+    for (let i = start; i < start + count; i++) {
       excess += depth[i] - Math.max(0, -bed[i]);
-      maxSpeed = Math.max(maxSpeed, speed[i]);
     }
-    state.boundaryVolume = excess * spacing ** 2;
+    return excess * spacing ** 2;
   }
 
-  function place(z0, reset) {
-    const shift = reset ? 0 : Math.round((z0 - state.z0) / spacing);
+  function place(z0, shift, reset) {
     for (const a of fields) {
       if (!reset) a.copyWithin(Math.max(0, -shift * width), Math.max(0, shift * width));
     }
     state.z0 = z0;
-    state.boundaryVolume = 0;
     maxSpeed = 0;
     for (let j = 0; j < height; j++) {
       for (let i = j * width; i < (j + 1) * width; i++) {
@@ -229,7 +227,16 @@ export function createSwash() {
       lastWind = wind;
       lastDirection = direction;
     }
-    if (reset || move) place(Math.round(distance / 4) * 4 - halfLength, reset);
+    let shift = 0, retainedVolume = 0;
+    if (reset || move) {
+      const z0 = Math.round(distance / 4) * 4 - halfLength;
+      if (!reset || paused) {
+        shift = Math.round((z0 - state.z0) / spacing);
+        retainedVolume = state.boundaryVolume - edgeVolume(shift);
+      }
+      place(z0, shift, reset);
+      state.boundaryVolume = reset ? 0 : retainedVolume;
+    }
     tick = target;
     while (steps > 0) {
       let remaining = 1 / ticks;
@@ -245,8 +252,11 @@ export function createSwash() {
     if (paused) {
       restoreOverlap(previous);
       if (previous !== original) restoreOverlap(original);
+      // Only newly exposed rows import water from the replay or original sheet.
+      state.boundaryVolume = retainedVolume + edgeVolume(-shift);
+      maxSpeed = 0;
+      for (let i = 0; i < size; i++) maxSpeed = Math.max(maxSpeed, speed[i]);
     }
-    if (paused || (move && !reset)) measureGrid();
     return true;
   }
 

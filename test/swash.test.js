@@ -153,12 +153,33 @@ test("live frames crossing a grid boundary within one tick only shift the sheet"
   const shift = 4 / s.spacing * s.width;
   assert.deepEqual(s.vx.subarray(0, -shift), before.subarray(shift));
   assert.ok(s.vx.subarray(-shift).every(v => v === 0));
+  checkBalance(s);
 
   // Resuming without advancing the tick must release the original frozen sheet.
   s.update({ ...frame, distance: -0.02, frozen: true });
   assert.equal(s.update({ ...frame, distance: 0, frozen: false }), false);
   s.update({ ...frame, frozen: true });
   assert.ok(s.vx.subarray(-shift).some(v => v !== 0));
+  checkBalance(s);
+  s.update({ ...view, time: 5.025, distance: -0.02 });
+  assert.equal(s.z0, origin);
+  checkBalance(s);
+});
+
+test("shifting the grid preserves unaccounted water loss in retained rows", () => {
+  const s = createSwash();
+  s.update({ ...view, time: 0 });
+  for (const frozen of [false, true]) {
+    const cell = at(s, 9.6, 1);
+    const before = s.depth[cell];
+    assert.ok(before > 0.05);
+    s.depth[cell] -= 0.05;
+    const distance = frozen ? -0.1 : 4.1;
+    assert.equal(s.update({ ...view, time: 0, distance, frozen }), true);
+    assert.throws(() => checkBalance(s), /unaccounted water -/);
+    s.depth[at(s, 9.6, 1)] = before;
+    checkBalance(s);
+  }
 });
 
 test("walking along a frozen wave fills new rows and restores the original sheet", () => {
