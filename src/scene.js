@@ -688,12 +688,13 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let slope = swell + ripples * (0.035 + strength) * depth;
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
   let face = dot(swell + 0.45 * basis * fine * strength * resolved, sun.xz);
-  let transmitted = smoothstep(0.04, 0.2, face) * smoothstep(-0.09, 0.18, h)
-                  * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz))
+  let crest = smoothstep(-0.12, 0.21, h);
+  let alignment = dot(ray.xz, sun.xz);
+  let transmitted = smoothstep(0.015, 0.19, face) * crest * smoothstep(0.2, 0.95, alignment)
                   * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
-  let deep = vec3f(0.0041, 0.0057, 0.0063) + vec3f(0.0, 0.004, 0.014) * smoothstep(0.0, 0.2, down);
+  let deep = vec3f(0.006, 0.009, 0.012) + vec3f(0.001, 0.017, 0.033) * smoothstep(0.0, 0.28, down);
   let body = deep * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
-  let water = body + vec3f(0.009, 0.045, 0.02) * transmitted * light;
+  let water = body + vec3f(0.026, 0.115, 0.047) * transmitted * light;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
   let reflected = reflect(ray, normal);
@@ -701,7 +702,7 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let environment = cloudSky(atmosphere(skyRay, 5 + i32(quality)), origin, skyRay, 5 + 2 * i32(quality));
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.045, 0.12, reflected.y);
-  let skyTint = mix(vec3f(0.94), vec3f(0.044, 0.035, 0.025), depth);
+  let skyTint = mix(vec3f(0.94), vec3f(0.1, 0.115, 0.13), depth);
   let skyLight = environment * fresnel(viewCos) * visible * skyTint;
 
   // The specular half vector gives the slope a facet needs to reflect
@@ -715,7 +716,11 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let diffuse = mix(bottom, water, depth) * (0.22 + 0.78 * daylight());
   let fill = select(mix(0.52, 1.0, light), 1.0, overcast());
   let reflectedLight = select(skyLight, environment * (0.09 + 0.18 * fresnel(viewCos)) * visible, overcast());
-  let color = fill * (diffuse + reflectedLight) + vec3f(1.0, 0.24, 0.02) * glitter * light;
+  // At grazing incidence the upper swell sees the bright aureole while
+  // neighbouring crests shield the troughs. Keep individual glints sharp.
+  let aureole = smoothstep(0.968, 0.999, alignment) * (1.0 - smoothstep(0.02, 0.22, down));
+  let rim = aureole * depth * (0.035 + 0.21 * crest) * smoothstep(-0.18, 0.08, reflected.y);
+  let color = fill * (diffuse + reflectedLight) + light * (vec3f(1.0, 0.28, 0.045) * glitter + sunlight * rim);
   // Shoaling surf breaks in lighter air. Offshore, whitecaps build with
   // wind power and only the stronger gusts strip spray from their tops.
   let onset = smoothstep(8.0, 20.0, frame.wind.x);
@@ -730,10 +735,12 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let bubbles = field(raft * 4.0 + chop.x, width * 4.0).x;
   let lace = field(raft * 14.0 + bubbles, width * 14.0).x;
   let froth = smoothstep(-0.15, 0.63, cap * 0.47 + chop.x + bubbles + lace);
-  let white = ambient(vec3f(0.18, 0.21, 0.26)) + 0.49 * light * sunlight;
-  let surface = mix(color, white, breaking * sqrt(cap) * froth);
+  let white = ambient(vec3f(0.22, 0.3, 0.39)) + 0.31 * light * sunlight;
+  let surface = mix(color, white, breaking * cap * froth);
   let spray = spindrift(a, b, q, travel, down, h, scale, eyeHeight, time, width, quality);
-  return mix(surface, white + 0.39 * light * sunlight, breaking * onset * onset * spray);
+  let forward = smoothstep(0.4, 1.0, alignment);
+  let droplets = white + ambient(vec3f(0.14, 0.27, 0.44)) + (0.13 + 0.65 * forward) * light * sunlight;
+  return mix(surface, droplets, breaking * onset * onset * spray);
 }
 
 // Two overlapping short advections keep the texture moving with the
