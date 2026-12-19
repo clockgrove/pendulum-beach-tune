@@ -2,6 +2,7 @@ import { createBeachAudio } from "./audio.js";
 import { bindControls, Camera, viewOptions } from "./controls.js";
 import { createRenderer } from "./renderer.js";
 import { soundSources } from "./sound-sources.js";
+import { studies } from "./studies.js";
 
 window.beachReady = false;
 
@@ -96,7 +97,9 @@ async function start() {
   const options = viewOptions(location.search);
   const camera = new Camera(options.view);
   const updateSound = bindSound(canvas, camera, options);
-  const renderer = await createRenderer(canvas, options.tier);
+  const renderer = await createRenderer(canvas, options.tier, {
+    photography: studies[options.view]?.photography,
+  });
   const frozen = options.time !== null;
   const timing = document.querySelector("#timing");
   const adapter = document.querySelector("#adapter");
