@@ -10,6 +10,15 @@ Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or
 on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower your eyes to
 the waterline. Press **C** again or tap **Stand** to get up.
 
+Tap or click anywhere to start the sound. Use **Sound** (the speaker icon on small screens) or
+press **M** to mute or turn it back on. With the controls hidden (`hud=0`), tap or click the
+beach again to toggle sound, or press **M**. Dragging still turns the camera. A paused view
+keeps playing the mix at that instant.
+
+Web Audio synthesizes the sound in the page. Breaking waves drive a low boom, moving shallow
+water hisses, and the retreating wash rattles the pebbles. The wind grows louder with speed
+and comes from upwind. Turn, walk or crouch to hear how the sounds shift around you.
+
 ## Repeat a view
 
 Open [a paused view](https://clockgrove.github.io/pendulum-beach-tune/?t=12&seed=8&tier=high)
@@ -18,6 +27,7 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
+| `view=wash` | Start crouched 20 cm above the waterline, looking down through the wash at the sand. |
 | `view=swash` | Start crouched on the sand looking along the moving edge of the wash. |
 | `view=wet` | Start crouched looking down at the sand as the wash recedes. Use a 1280 × 1280 viewport to match the wet-sand reference. |
 | `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
