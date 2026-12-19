@@ -1,7 +1,6 @@
 export const sceneWGSL = /* wgsl */ `
 const sun = vec3f(0.340719, 0.087156, 0.936117);
-const sunlight = vec3f(1.0, 0.53, 0.21);
-const up = vec3f(0, 1, 0);
+const sunlight = vec3f(1.0, 0.48, 0.205);
 const pi = 3.14159265;
 
 // Scattering coefficients in inverse km, density scale heights in km.
@@ -39,13 +38,15 @@ fn atmosphere(ray: vec3f, steps: i32) -> vec3f {
     let solarMu = max(0.0, sun.y + d * (cosine - mu * sun.y) / radius);
     let solarColumns = density * scaleHeights / sqrt(solarMu * solarMu + 1.6 * scaleHeights / radius);
     let transmittance = exp(-opticalDepth(columns + 0.5 * segment + solarColumns));
-    let scattering = molecular * (rayleigh * segment.x) + aerosol * (0.82 * mie * segment.y);
+    let scattering = molecular * (rayleigh * segment.x) + aerosol * (0.39 * mie * segment.y);
     light += transmittance * scattering;
     columns += segment;
     start = end;
   }
   let diffuse = vec3f(0.13, 0.21, 0.34) * (1.0 - exp(-opticalDepth(columns)));
-  let haze = mix(0.45, 1.0, smoothstep(0.0, 0.15, mu));
+  // A low marine layer extinguishes the direct glow close to the horizon.
+  let marine = mix(vec3f(0.09, 0.064, 0.105), vec3f(0.62, 0.255, 0.225), smoothstep(0.0, 0.09, mu));
+  let haze = mix(marine, vec3f(0.73, 0.87, 0.98), smoothstep(0.09, 0.37, mu));
   return (light * vec3f(19.0, 17.5, 16.0) + diffuse) * haze;
 }
 
@@ -78,14 +79,14 @@ fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f) -> vec3f {
   let air = atmosphere(ray, 10 + 3 * i32(quality));
   let angle = length(ray - sun);
   let disc = 1.0 - smoothstep(0.00465 - 0.5 * pixel, 0.00465 + 0.5 * pixel, angle);
-  let halo = 0.85 / (1.0 + 1800.0 * angle * angle);
+  let halo = 1.3 / (1.0 + 4700.0 * angle * angle);
   // Thin streaks of sunlit ice high above the marine layer.
   let p = ray.xz * vec2f(1.3, 4.8) / (0.14 + ray.y) + offset;
   let w = pixel * 5.0 / ((0.14 + ray.y) * (0.14 + ray.y));
   let streak = field(p, w).x + 0.48 * field(p * 2.7, w * 2.7).x
              + 0.23 * field(p * 7.3, w * 7.3).x + 0.13 * field(p * 17.0, w * 17.0).x;
   let veil = smoothstep(0.15, 0.64, streak) * smoothstep(0.06, 0.34, ray.y);
-  return air + vec3f(0.12, 0.085, 0.055) * veil + sunlight * (halo + 160.0 * disc);
+  return air + vec3f(0.12, 0.085, 0.055) * veil + vec3f(1.0, 0.27, 0.06) * halo + sunlight * 160.0 * disc;
 }
 
 fn fresnel(cosine: f32) -> f32 {
@@ -116,18 +117,23 @@ fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32) -> vec3f 
 fn sand(ray: vec3f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32) -> vec3f {
   let drift = field(p * 1.9, footprint * 1.9);
   let meander = field(p * 5.0, footprint * 5.0);
-  let ripple = 2.0 * pi * (p.x * 7.8 + p.y * 0.85 + drift.x * 1.5 + meander.x * 0.4);
-  let ridges = (sin(ripple) - 0.34 * sin(2.0 * ripple)) * (1.0 - smoothstep(0.018, 0.067, footprint));
+  let banks = field(p * vec2f(0.19, 0.12), footprint * 0.14);
+  let wind = field(p * vec2f(0.66, 0.41), footprint * 0.5);
+  let ripple = vec2f(p.x + 0.095 * p.y + 0.28 * wind.x + 0.13 * drift.x + 0.042 * meander.x, p.y);
+  let ridge = field(ripple * vec2f(14.5, 2.8), 8.0 * footprint);
+  let ridges = ridge.y * (0.75 + 0.47 * wind.x) + 0.39 * field(p * 21.5, 17.0 * footprint).z;
   let grains = field(p * 220.0, 150.0 * width);
   let flecks = field(p * 64.0, footprint * 52.0);
   let dry = 1.0 - wet;
-  let slopes = vec2f(0.046 * dry, 0.0) + (drift.yz * 0.064 + meander.yz * 0.038
-             + vec2f(0.13, 0.02) * ridges + grains.yz * 0.12) * (0.10 + dry);
+  let slopes = vec2f(0.029 * dry, 0.0) + (banks.yz * 0.058 + wind.yz * 0.066
+             + drift.yz * 0.068 + meander.yz * 0.056 + vec2f(0.16, 0.04) * ridges
+             + grains.yz * 0.12) * (0.105 + dry);
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
   let diffuse = vec3f(0.24, 0.28, 0.37) + 4.0 * sunlight * max(dot(n, sun), 0.0);
   let albedo = mix(vec3f(0.35, 0.24, 0.15), vec3f(0.105, 0.069, 0.046), wet);
-  let texture = 1.0 + drift.x * 0.23 + meander.x * 0.18 + flecks.x * 0.44 + grains.x * 0.86;
-  var color = albedo * diffuse * texture;
+  let texture = 1.0 + banks.x * 0.33 + wind.x * 0.29 + drift.x * 0.24
+              + meander.x * 0.18 + flecks.x * 0.48 + grains.x * 0.85;
+  var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0) {
     color += wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality);
   }
@@ -136,8 +142,9 @@ fn sand(ray: vec3f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32
 
 fn swell(p: vec2f, ray: vec3f, width: f32, k: vec2f, time: f32) -> vec2f {
   let frequency = length(k);
-  let projected = dot(k, ray.xz) / min(ray.y, -0.001);
-  let phaseWidth = width * sqrt(dot(k,k) + projected * projected);
+  let projected = dot(k, ray.xz);
+  // Integrate a spread of wave directions even when a crest points at the eye.
+  let phaseWidth = width * sqrt(dot(k,k) + (projected * projected + 0.24 * dot(k,k)) / max(0.000001, ray.y * ray.y));
   let phase = dot(k, p) + time * sqrt(9.81 * frequency);
   let band = 1.0 - smoothstep(0.7, 3.1, phaseWidth);
   return band * (cos(phase) + 0.16 * cos(2.0 * phase)) * k / frequency;
@@ -145,14 +152,17 @@ fn swell(p: vec2f, ray: vec3f, width: f32, k: vec2f, time: f32) -> vec2f {
 
 fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, quality: f32) -> vec3f {
   let current = vec2f(0.12, 0.044) * time;
+  let swellGroup = field(p * vec2f(0.12, 0.19) + current, footprint * 0.17);
+  let drift = field(p * vec2f(0.38, 0.68) + current, footprint * 0.56);
   let chop = field(p * 1.4 + current, footprint * 1.4);
-  let q = p + 0.14 * chop.x;
+  let q = p + vec2f(0.92, 0.64) * swellGroup.x + 0.42 * drift.x + 0.15 * chop.x;
   var slopes = 0.055 * swell(q, ray, width, vec2f(2.68, 1.75), time)
              + 0.047 * swell(q, ray, width, vec2f(1.75, 5.68), time)
              + 0.035 * swell(q, ray, width, vec2f(6.26, -3.29), time)
              + 0.026 * swell(q, ray, width, vec2f(4.15, 14.08), time);
   let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
-  slopes += 0.082 * chop.yz
+  slopes = slopes * (0.81 + 0.58 * drift.x) + 0.047 * swellGroup.yz + 0.072 * drift.yz
+          + 0.094 * chop.yz
           + 0.095 * field(q * 5.2 + current * 2.4, footprint * 5.2).yz
           + 0.082 * field(turn * q * 13.5 + current * 3.2, footprint * 13.5).yz
           + 0.067 * field(q * 33.0 + current * 4.0, footprint * 33.0).yz;
@@ -165,13 +175,13 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, q
   let water = vec3f(0.009, 0.026, 0.035) * (1.0 + 1.6 * n.z);
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
   let body = mix(bottom, water, depth);
-  return body + reflection(ray, n, roughness, quality) * mix(0.9, 0.56, depth);
+  return body + reflection(ray, n, roughness, quality) * mix(0.94, 0.43, depth);
 }
 
 fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
   let offset = seed * vec2f(31.7, 73.1);
   // The strand rises inland from the flat, water-covered part of the beach.
-  let incidence = max(-ray.y, -ray.y - 0.046 * ray.x);
+  let incidence = max(-ray.y, -ray.y - 0.029 * ray.x);
   if (incidence <= 0.0) { return sky(ray, quality, pixel, offset); }
 
   let distanceM = eye.y / max(incidence, 0.00001);
@@ -179,7 +189,9 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   let p = hit + offset;
   let width = distanceM * pixel;
   let footprint = width / max(incidence, 0.001);
-  let tide = 0.58 + 0.21 * sin(p.y * 0.83 + time * 0.49) + 0.094 * sin(p.y * 2.5 - time * 0.28);
+  let bend = field(p * vec2f(0.064, 0.18) + vec2f(0.0, time * 0.062), footprint * 0.18).x;
+  let wash = field(p * vec2f(0.27, 0.63) - vec2f(time * 0.12, 0.0), footprint * 0.6).x;
+  let tide = 0.55 + 0.71 * bend + 0.43 * wash + 0.115 * sin(0.49 * time);
   let coast = field(p * vec2f(1.2, 3.0), footprint * 2.6).x;
   let lace = field(p * 24.0, footprint * 24.0).x;
   let edge = hit.x - tide - 0.24 * coast - 0.068 * lace;
@@ -187,8 +199,8 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   let cover = smoothstep(-aa, aa, edge);
   var color = vec3f(0);
   if (cover < 1.0) {
-    let strand = hit.x + 0.19 * sin(0.72 * p.y) + 0.21 * coast + 0.035 * lace;
-    let wet = smoothstep(-1.44, -0.53, strand);
+    let strand = hit.x - 0.84 * bend - 0.41 * wash + 0.21 * coast + 0.035 * lace;
+    let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
     color = sand(ray, p, wet, width, footprint, quality);
   }
   if (cover > 0.0) {
@@ -202,8 +214,14 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
     let foam = clamp((rim + rafts) * (0.76 + bubbles), 0.0, 1.0);
     color = mix(color, vec3f(0.51, 0.38, 0.26), foam);
   }
-  let mist = 1.0 - exp(-distanceM * 0.0013);
+  let land = 1.0 - smoothstep(-1.5, 0.0, hit.x);
+  let mist = 1.0 - exp(-distanceM * mix(0.005, 0.026, land));
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
-  return mix(color, vec3f(0.105, 0.116, 0.13) + sunlight * 0.27 * glow, mist);
+  var haze = vec3f(0.047, 0.053, 0.066) + vec3f(0.16, 0.053, 0.022) * glow;
+  if (land > 0.0 && distanceM > 32.0) {
+    let horizon = normalize(vec3f(ray.x, -0.029 * ray.x, ray.z));
+    haze = mix(haze, atmosphere(horizon, 10 + 3 * i32(quality)), land * smoothstep(32.0, 180.0, distanceM));
+  }
+  return mix(color, haze, mist);
 }
 `;
