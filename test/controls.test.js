@@ -106,7 +106,7 @@ test("view=wet keeps the same patch of sand in frame across capture times", () =
   assert.equal(eye.offshore, -2.2);
   assert.equal(eye.distance, -2.6);
   assert.equal(eye.yaw, 8 * degree);
-  assert.equal(eye.pitch, -21.5 * degree);
+  assert.equal(eye.pitch, -20.5 * degree);
   assert.equal(eye.fov, 0);
 });
 

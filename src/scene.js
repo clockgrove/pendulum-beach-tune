@@ -88,7 +88,7 @@ fn field(p: vec2f, footprint: f32) -> vec3f {
   return vec3f(value, slope) * (1.0 - smoothstep(0.28, 1.0, footprint));
 }
 
-fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f, disc: f32) -> vec3f {
+fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f, disc: f32, film: bool) -> vec3f {
   let air = atmosphere(ray, 10 + 3 * i32(quality));
   let angle = length(ray - sun);
   let halo = 3.8 / (1.0 + 3200.0 * angle * angle);
@@ -99,8 +99,12 @@ fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f, disc: f32) -> vec3f 
              + 0.23 * field(p * 7.3, w * 7.3).x + 0.13 * field(p * 17.0, w * 17.0).x;
   let veil = smoothstep(0.15, 0.64, streak) * smoothstep(0.06, 0.34, ray.y);
   let amber = mix(vec3f(1.0, 0.81, 0.64), vec3f(1.0), smoothstep(0.07, 0.34, angle));
-  return air * amber + vec3f(0.12, 0.085, 0.055) * veil
-       + vec3f(1.0, 0.32, 0.045) * halo + sunlight * 160.0 * disc;
+  var scattered = air * amber + vec3f(0.12, 0.085, 0.055) * veil;
+  if (film) {
+    let haze = 0.48 * (1.0 - smoothstep(0.16, 0.44, ray.y));
+    scattered = mix(scattered, max(scattered, vec3f(scattered.r)), haze);
+  }
+  return scattered + vec3f(1.0, 0.32, 0.045) * halo + sunlight * 160.0 * disc;
 }
 
 fn fresnel(cosine: f32) -> f32 {
@@ -305,8 +309,13 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool,
   let dust = field(p * 810.0, grainWidth * 810.0);
   let grit = 0.55 * clumps.x + 0.87 * coarse.x + 1.18 * fine.x + 1.34 * dust.x;
   let grains = coarse.yz + dust.yz + transpose(turn) * (fine.yz + 0.6 * clumps.yz);
+  // The last water in the pores keeps the grains dark long after the
+  // continuous surface film has drained from the higher ripples.
+  let damp = select(wet, smoothstep(0.0, 0.76, wet), local);
+  let exposed = select(0.0, 1.0 - cover, local);
+  let contrast = 1.0 - 0.78 * damp * exposed;
   let relief = ridge * gradient + 0.031 * drift.yz + 0.036 * meander.yz
-             + 0.033 * small.yz + 0.098 * grains;
+             + 0.033 * small.yz + 0.098 * contrast * grains;
   // As the smaller wind detail disappears, retain irregular, broad variations
   // in the dry sand instead of leaving the crossing bank waves in isolation.
   let driftMap = field(hit * 0.12, footprint * 0.12);
@@ -316,11 +325,9 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool,
   let slopes = -banks + (0.09 + 0.91 * dry) * relief;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
   let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
-  // The last water in the pores keeps the grains dark long after the
-  // continuous surface film has drained from the higher ripples.
-  let damp = select(wet, smoothstep(0.0, 0.76, wet), local);
-  let albedo = mix(vec3f(0.34, 0.236, 0.138), vec3f(0.105, 0.069, 0.046), damp);
-  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * grit;
+  let saturated = mix(vec3f(0.105, 0.069, 0.046), vec3f(0.079, 0.071, 0.055), exposed);
+  let albedo = mix(vec3f(0.34, 0.236, 0.138), saturated, damp);
+  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * contrast * grit;
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
     if (!local) {
@@ -328,7 +335,7 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool,
     }
     let height = wave * exp(-0.56 * span * span) + 1.3 * meander.x + small.x + 0.4 * grit;
     let drainage = 0.82 + clamp(0.065 * height, -0.11, 0.11);
-    let film = (1.0 - cover) * smoothstep(drainage - 0.07, drainage + 0.07, wet);
+    let film = exposed * smoothstep(drainage - 0.07, drainage + 0.07, wet);
     if (film > 0.0) {
       // The film follows the banks but bridges individual grains.
       let slope = -banks + (0.045 + 0.3 * dry) * (ridge * gradient + 0.06 * meander.yz + 0.04 * small.yz);
@@ -340,7 +347,7 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool,
         let variance = blur * blur + sunRadius * sunRadius;
         let delta = reflected - sun;
         let disc = exp(-dot(delta, delta) / variance) * sunRadius * sunRadius / variance;
-        let environment = sky(reflected, quality, blur, p - hit, disc * light);
+        let environment = sky(reflected, quality, blur, p - hit, disc * light, true);
         let visible = smoothstep(0.0, 0.06, reflected.y);
         color = mix(color, environment, film * visible * fresnel(-dot(normal, ray)));
       }
@@ -590,7 +597,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   let offset = seed * vec2f(31.7, 73.1);
   if (distanceM >= 1e9) {
     let disc = 1.0 - smoothstep(sunRadius - 0.5 * pixel, sunRadius + 0.5 * pixel, length(ray - sun));
-    return sky(ray, quality, pixel, offset, disc);
+    return sky(ray, quality, pixel, offset, disc, false);
   }
 
   let incidence = eye.y / distanceM;
