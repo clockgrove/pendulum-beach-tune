@@ -1,3 +1,5 @@
+import { bedWGSL } from "./shore.js";
+
 export const sceneWGSL = /* wgsl */ `
 const sun = vec3f(0.340719, 0.087156, 0.936117);
 const sunlight = vec3f(1.0, 0.48, 0.205);
@@ -116,27 +118,64 @@ fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32) -> vec3f 
   return visible * (environment * fresnel(viewCos + roughness) + sunlight * glitter);
 }
 
-fn sand(ray: vec3f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32) -> vec3f {
+${bedWGSL}
+
+// From the walking line the visible surface offshore is the wash at y = 0.
+// Refine inland against the banks, fading to the plane at the hazy horizon.
+fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
+  let incidence = -ray.y - grade * min(0.0, ray.x);
+  if (incidence <= 0.0) { return 1e9; }
+  let plane = eye.y / max(incidence, 0.00001);
+  if (ray.x >= 0.0 || plane >= 60.0) { return plane; }
+  // Keep Newton steps between the extrema of the banks at grazing angles.
+  let reach = bankHeight / incidence;
+  var lower = plane - reach;
+  var upper = plane + reach;
+  var t = plane;
+  for (var i = 0; i < 5; i++) {
+    let hit = eye + t * ray;
+    let surface = bed(hit.xz);
+    let gap = hit.y - surface.x;
+    if (abs(gap) < 0.0001) { break; }
+    if (gap > 0.0) { lower = t; } else { upper = t; }
+    let approach = dot(surface.yz, ray.xz) - ray.y;
+    let step = t + gap / max(approach, 0.001);
+    t = select(0.5 * (lower + upper), step, step >= lower && step <= upper);
+  }
+  return mix(t, plane, smoothstep(32.0, 60.0, plane));
+}
+
+fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32) -> vec3f {
+  let dry = 1.0 - wet;
+  let wind = field(p * vec2f(0.66, 0.41), footprint * 0.5);
   let drift = field(p * 1.9, footprint * 1.9);
   let meander = field(p * 5.0, footprint * 5.0);
-  let banks = field(p * vec2f(0.19, 0.12), footprint * 0.14);
-  let wind = field(p * vec2f(0.66, 0.41), footprint * 0.5);
-  let ripple = vec2f(p.x + 0.095 * p.y + 0.28 * wind.x + 0.13 * drift.x + 0.042 * meander.x, p.y);
-  let ridge = field(ripple * vec2f(14.5, 2.8), 8.0 * footprint);
-  let ridges = ridge.y * (0.75 + 0.47 * wind.x) + 0.39 * field(p * 21.5, 17.0 * footprint).z;
-  let grains = field(p * 220.0, 150.0 * width);
-  let flecks = field(p * 64.0, footprint * 34.0);
-  let grit = field(p * 34.0, 21.0 * width + 5.0 * footprint).x
-           + field(p * 9.2, 6.0 * width + 1.35 * footprint).x;
-  let dry = 1.0 - wet;
-  let slopes = vec2f(0.029 * dry, 0.0) + (banks.yz * 0.058 + wind.yz * 0.066
-             + drift.yz * 0.068 + meander.yz * 0.056 + vec2f(0.16, 0.04) * ridges
-             + grains.yz * 0.12) * (0.105 + dry);
+  let small = field(p * 13.0, footprint * 13.0);
+  // Bend the crests through several scales. Differentiate the bend as well
+  // so that light wraps around the turns in each ripple.
+  let k = vec2f(29.5, 8.1);
+  let phase = dot(p, k) + 8.5 * wind.x + 3.6 * drift.x + 1.05 * meander.x + 0.36 * small.x;
+  let gradient = k + vec2f(5.61, 3.485) * wind.yz + 6.84 * drift.yz + 5.25 * meander.yz + 4.68 * small.yz;
+  let span = length(vec2f(width * length(gradient), footprint * dot(gradient, ray.xz)));
+  let fundamental = sin(phase) * (1.0 - smoothstep(0.8, pi, span));
+  let harmonic = cos(2.0 * phase) * (1.0 - smoothstep(0.4, 0.5 * pi, span));
+  let ridge = (fundamental + 0.47 * harmonic) * (0.0066 + 0.004 * wind.x);
+
+  let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
+  let grainWidth = mix(width, footprint, 0.22);
+  let clumps = field(turn * p * 46.0, grainWidth * 46.0);
+  let coarse = field(p * 127.0, grainWidth * 127.0);
+  let fine = field(turn * p * 317.0, grainWidth * 317.0);
+  let dust = field(p * 810.0, grainWidth * 810.0);
+  let grit = coarse.x + fine.x + dust.x + 0.62 * clumps.x;
+  let grains = coarse.yz + dust.yz + transpose(turn) * (fine.yz + 0.6 * clumps.yz);
+  let relief = ridge * gradient + 0.043 * drift.yz + 0.035 * meander.yz
+             + 0.03 * small.yz + 0.093 * grains;
+  let slopes = -bed(hit).yz + (0.09 + 0.91 * dry) * relief;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
-  let diffuse = vec3f(0.24, 0.28, 0.37) + 4.0 * sunlight * max(dot(n, sun), 0.0);
-  let albedo = mix(vec3f(0.35, 0.24, 0.15), vec3f(0.105, 0.069, 0.046), wet);
-  let texture = 1.0 + banks.x * 0.33 + wind.x * 0.29 + drift.x * 0.24
-              + meander.x * 0.18 + flecks.x * 0.48 + grains.x * 0.85 + 0.36 * grit;
+  let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * sunlight * max(dot(n, sun), 0.0);
+  let albedo = mix(vec3f(0.42, 0.315, 0.195), vec3f(0.105, 0.069, 0.046), wet);
+  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.78 * grit;
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0) {
     color += wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality);
@@ -195,11 +234,10 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, p
 
 fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
   let offset = seed * vec2f(31.7, 73.1);
-  // The strand rises inland from the flat, water-covered part of the beach.
-  let incidence = max(-ray.y, -ray.y - 0.029 * ray.x);
-  if (incidence <= 0.0) { return sky(ray, quality, pixel, offset); }
+  let distanceM = shoreDistance(eye, ray);
+  if (distanceM >= 1e9) { return sky(ray, quality, pixel, offset); }
 
-  let distanceM = eye.y / max(incidence, 0.00001);
+  let incidence = eye.y / distanceM;
   let hit = eye.xz + ray.xz * min(distanceM, 2000.0);
   let p = hit + offset;
   let width = distanceM * pixel;
@@ -216,7 +254,7 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   if (cover < 1.0) {
     let strand = hit.x - 0.84 * bend - 0.41 * wash + 0.21 * coast + 0.035 * lace;
     let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
-    color = sand(ray, p, wet, width, footprint, quality);
+    color = sand(ray, hit, p, wet, width, footprint, quality);
   }
   if (cover > 0.0) {
     color = mix(color, sea(ray, p, time, edge, width, footprint, pixel, quality), cover);
@@ -236,7 +274,7 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
   var haze = vec3f(0.034, 0.037, 0.045) + vec3f(0.115, 0.044, 0.015) * glow;
   if (land > 0.0 && distanceM > 32.0) {
-    let horizon = normalize(vec3f(ray.x, -0.029 * ray.x, ray.z));
+    let horizon = normalize(vec3f(ray.x, -grade * ray.x, ray.z));
     haze = mix(haze, atmosphere(horizon, 10 + 3 * i32(quality)), land * smoothstep(32.0, 180.0, distanceM));
   }
   return mix(color, haze, mist);
