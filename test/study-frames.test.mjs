@@ -10,10 +10,11 @@ const views = [
   "swash-foam", "sand-caustics", "dry-sand-ripples", "swash-eye",
   "wet-sand-sheen", "wet-rocks", "rock-life", "shells-pebbles",
   "wave-face", "lit-swell", "open-sea-glitter", "cloud-shadows",
-  "windy-sea", "overcast", "malibu-coast", "sky-golden-hour"
+  "windy-sea", "overcast", "malibu-coast", "sky-golden-hour",
+  "postcard-golden-hour"
 ];
 
-test("published shore, sea and sky frames meet all 85 targets with widths inside the scans", () => {
+test("published shore, sea, sky and postcard frames meet all 91 targets with widths inside the scans", () => {
   let count = 0;
   for (const view of views) {
     const image = PNG.sync.read(readFileSync(new URL(`frames/look/${view}.png`, docs)));
@@ -33,5 +34,5 @@ test("published shore, sea and sky frames meet all 85 targets with widths inside
       assert.equal(trimmed.features[0], original.actual, `${view} ${feature.name} touches a scan endpoint`);
     }
   }
-  assert.equal(count, 85);
+  assert.equal(count, 91);
 });
