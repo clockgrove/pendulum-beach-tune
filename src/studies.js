@@ -42,9 +42,9 @@ export const studies = {
     photography: { exposure: -0.1, balance: [1.13, 1, 0.97] },
   },
   "wave-face": {
-    camera: { offshore: 101.4379, distance: 0, height: 1.7733, yaw: 59.228, pitch: -6.0389, fov: 12.0085 },
+    camera: { offshore: 101.4215, distance: 0, height: 1.7308, yaw: 59.6497, pitch: -6.1062, fov: 12.1486 },
     query: { t: 12, seed: 8, sun: 5, clouds: "clear", wind: 22, direction: 220 },
-    photography: { balance: [2.178, 1.791, 1.237], saturation: 1.089, contrast: 0.943 },
+    photography: { balance: [2.172, 1.565, 1.263], saturation: 1.152, contrast: 0.967 },
   },
   "lit-swell": {
     camera: { offshore: 124.8332, distance: 0, height: 2.715, yaw: 25.5664, pitch: -4.3928, fov: 17.02 },
@@ -72,9 +72,9 @@ export const studies = {
     photography: { balance: [2, 2.357, 1.927], saturation: 1.16, contrast: 0.767 },
   },
   "malibu-coast": {
-    camera: { offshore: 16.65, distance: 0, height: 11.1757, yaw: 188.0123, pitch: 13.4303, fov: 41.9078 },
+    camera: { offshore: 17.0139, distance: 0, height: 11.134, yaw: 188.068, pitch: 13.5347, fov: 41.4981 },
     query: { t: 12, seed: 10, sun: 5, clouds: "scattered", wind: 6, direction: 250 },
-    photography: { balance: [0.72, 0.638, 0.502], saturation: 1.542, contrast: 1.909 },
+    photography: { balance: [0.72, 0.636, 0.512], saturation: 1.51, contrast: 1.887 },
   },
   "sky-golden-hour": {
     camera: { offshore: 146.641, distance: 0, height: 2.12, yaw: 20, pitch: 4.6, fov: 22.535 },
