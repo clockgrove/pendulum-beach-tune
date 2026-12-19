@@ -243,7 +243,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
       depthStencil,
     });
   }
-  const { exposure = 0, balance = [1, 1, 1], saturation = 1, contrast = 1 } = photography;
+  const { exposure = 0, balance = [1, 1, 1], saturation = 1, contrast = 1, azimuth } = photography;
   const [redGain, greenGain, blueGain] = balance.map((gain) => gain * 2 ** exposure);
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
     pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
@@ -478,7 +478,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
         angle,
         offshore,
         fov,
-        ...sunDirection(sun),
+        ...sunDirection(sun, azimuth),
         clouds === "overcast" ? 2 : clouds === "scattered" ? 1 : 0,
         x,
         z,

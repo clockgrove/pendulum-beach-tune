@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { shadowDepth } from "../src/scene.js";
 import { bedHeight, rocks } from "../src/shore.js";
+import { sunDirection } from "../src/weather.js";
+
+test("the sun keeps its study azimuth as the elevation changes", () => {
+  assert.deepEqual(sunDirection(5), sunDirection(5, 20));
+  for (const [elevation, expected] of [
+    [0, [0.5, 0, -Math.sqrt(3) / 2]],
+    [30, [Math.sqrt(3) / 4, 0.5, -0.75]],
+  ]) {
+    const direction = sunDirection(elevation, 150);
+    for (const [i, value] of expected.entries()) {
+      assert.ok(Math.abs(direction[i] - value) < 1e-12, `sun at ${elevation}° was ${direction}`);
+    }
+  }
+});
 
 test("sun depth covers the sand beyond the last boulder", () => {
   const { sun: [sx, sy, sz], near, far } = shadowDepth;
