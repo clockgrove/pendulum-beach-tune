@@ -721,7 +721,7 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let glitter = 9.0 * specular / (9.0 + specular) * smoothstep(0.0, 0.005, -ray.y);
   let diffuse = mix(bottom, water, depth) * (0.22 + 0.78 * daylight());
   let fill = select(mix(0.52, 1.0, light), 1.0, overcast());
-  let reflectedLight = select(skyLight, environment * (0.09 + 0.78 * fresnel(viewCos)) * visible, overcast());
+  let reflectedLight = select(skyLight, environment * (0.09 + 0.89 * fresnel(viewCos)) * visible, overcast());
   // At grazing incidence the upper swell sees the bright aureole while
   // neighbouring crests shield the troughs. Keep individual glints sharp.
   let aureole = smoothstep(0.968, 0.999, alignment) * (1.0 - smoothstep(0.02, 0.22, down));
