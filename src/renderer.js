@@ -396,10 +396,11 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     fov = 0,
     wind = defaultWind,
     direction = defaultDirection,
+    frozen = false,
   }) {
     if (failure) throw failure;
     resize();
-    if (swash.update({ time, seed, wind, direction, distance })) uploadSwash();
+    if (swash.update({ time, seed, wind, direction, distance, frozen })) uploadSwash();
     const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;

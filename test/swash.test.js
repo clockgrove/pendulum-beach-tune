@@ -141,9 +141,29 @@ test("repeated frames, seeks and walking preserve the sampled world coordinates"
   checkBalance(s);
 });
 
+test("live frames crossing a grid boundary within one tick only shift the sheet", () => {
+  const s = createSwash();
+  s.update({ ...view, time: 4.975 });
+  s.update({ ...view, time: 4.9917, distance: 3.99 });
+  const before = s.vx.slice();
+  const origin = s.z0;
+  const frame = { ...view, time: 5.0083, distance: 4.02 };
+  assert.equal(s.update(frame), true);
+  assert.equal(s.z0, origin + 4);
+  const shift = 4 / s.spacing * s.width;
+  assert.deepEqual(s.vx.subarray(0, -shift), before.subarray(shift));
+  assert.ok(s.vx.subarray(-shift).every(v => v === 0));
+
+  // Resuming without advancing the tick must release the original frozen sheet.
+  s.update({ ...frame, distance: -0.02, frozen: true });
+  assert.equal(s.update({ ...frame, distance: 0, frozen: false }), false);
+  s.update({ ...frame, frozen: true });
+  assert.ok(s.vx.subarray(-shift).some(v => v !== 0));
+});
+
 test("walking along a frozen wave fills new rows and restores the original sheet", () => {
   const s = createSwash();
-  const walk = distance => s.update({ ...view, time: 5, distance });
+  const walk = distance => s.update({ ...view, time: 5, distance, frozen: true });
   const sample = (x, z) => [s.depth, s.vx, s.vz, s.breaking, s.wetness].map(a => a[at(s, x, z)]);
   walk(0);
   const start = sample(-1, 0);

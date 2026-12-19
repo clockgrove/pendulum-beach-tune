@@ -51,7 +51,7 @@ export function createSwash() {
   const dh = field(), mx = field(), mz = field(), bubbles = field();
   const state = { width, height, x0, spacing, depth, vx, vz, breaking, wetness, bed, update };
   const fields = [depth, vx, vz, breaking, wetness, speed];
-  let tick, waves, variance, lastSeed, lastWind, lastDirection, maxSpeed, frozen;
+  let tick, waves, variance, lastSeed, lastWind, lastDirection, maxSpeed, original;
 
   function snapshot() {
     return { z0: state.z0, data: fields.map(a => a.slice()) };
@@ -202,18 +202,20 @@ export function createSwash() {
     }
   }
 
-  function update({ time, seed, wind, direction, distance }) {
+  function update({ time, seed, wind, direction, distance, frozen = false }) {
     const target = Math.round(time * ticks);
     const offset = Math.abs(distance - (state.z0 + halfLength));
     const changed = !waves || seed !== lastSeed || wind !== lastWind || direction !== lastDirection;
-    const paused = !changed && target === tick;
+    const sameTick = !changed && target === tick;
+    const paused = frozen && sameTick;
+    if (!paused) original = null;
     const move = offset > 4;
-    if (paused && !move) return false;
+    if (sameTick && !move) return false;
     // A paused walk has no future steps to wet newly exposed sand. Replay
     // the shifted grid, then keep every overlapping sample and the original
     // view, even after it has scrolled entirely out of the grid.
     const previous = paused ? snapshot() : null;
-    frozen = paused ? frozen ?? previous : null;
+    if (paused) original ??= previous;
     const reset = changed || paused || offset >= halfLength || target < tick || target - tick > 2 * ticks;
     // Count down a bounded interval even when the absolute time is too
     // large for consecutive tick numbers to be representable.
@@ -242,7 +244,7 @@ export function createSwash() {
     }
     if (paused) {
       restoreOverlap(previous);
-      if (previous !== frozen) restoreOverlap(frozen);
+      if (previous !== original) restoreOverlap(original);
     }
     if (paused || (move && !reset)) measureGrid();
     return true;
