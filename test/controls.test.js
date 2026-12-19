@@ -40,7 +40,9 @@ test("only view=sea starts offshore with a narrow view toward the sun", () => {
   assert.equal(shore.fov, 0);
   assert.equal(viewOptions("").sea, false);
   assert.equal(viewOptions("?view=other").sea, false);
-  const eye = new Camera(viewOptions("?view=sea").sea);
+  const options = viewOptions("?view=sea");
+  const eye = new Camera(options.view);
+  assert.deepEqual(eye, new Camera(options.sea));
   assert.equal(eye.yaw, 20 * degree);
   assert.equal(eye.pitch, -4 * degree);
   assert.equal(eye.offshore, 6);
