@@ -15,6 +15,49 @@ export function bedHeight(x, z) {
   return plane + banks * plane / Math.sqrt(0.04 + plane * plane);
 }
 
+// Unfiltered lattice and field values from scene.js at the eye.
+function lattice(x, z) {
+  let h = Math.imul(x, 0x9e3779b1) + Math.imul(z, 0x85ebca77);
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b);
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32 - 0.5;
+}
+
+function smooth(t) {
+  t = Math.max(0, Math.min(1, t));
+  return t * t * (3 - 2 * t);
+}
+
+function field(x, z) {
+  const i = Math.floor(x);
+  const j = Math.floor(z);
+  const u = smooth(x - i);
+  const v = smooth(z - j);
+  const a = lattice(i, j);
+  const b = lattice(i + 1, j);
+  const c = lattice(i, j + 1);
+  const d = lattice(i + 1, j + 1);
+  return a + u * (b - a) + v * (c - a) + u * v * (a - b - c + d);
+}
+
+export function groundHeight(x, z) {
+  const sand = bedHeight(x, z);
+  if (x >= -26) return sand;
+
+  // The inland walking lines reach at most 6 m past the bluff toe.
+  // Only the terrace contributes there, with hills starting at 14 m.
+  const fold = field(x * 0.009, z * 0.016);
+  const gully = field(x * 0.031 + fold, z * 0.049 + fold);
+  const cut = field(x * 0.14, z * 0.14);
+  const toe = 39 + 13 * Math.cos(0.021 * z) + 12 * fold + 6 * gully + 2.8 * cut
+            + 0.16 * Math.max(0, z - 215);
+  const inland = -x - Math.max(26, toe);
+  const north = smooth((z + 60) / 150);
+  const terrace = smooth(inland / (75 - 51 * north + 14 * fold + 9 * gully));
+  const crest = 18 + 9 * fold + 3.1 * gully + 1.1 * cut;
+  return Math.max(sand, -grade * x + terrace * crest);
+}
+
 export const bedWGSL = /* wgsl */ `
 const grade = ${grade};
 const bankHeight = ${amplitude.join(" + ")};
