@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Live temporal sampling check</title>
+<canvas style="position: fixed; inset: 0; width: 100%; height: 100%"></canvas>
+<script type="module">
+  import { Camera, viewOptions } from "../src/controls.js";
+  import { createRenderer } from "../src/renderer.js";
+
+  const offset = Number(new URLSearchParams(location.search).get("offset"));
+  if (!Number.isInteger(offset) || offset < 0 || offset > 8)
+    throw new Error("Invalid frame offset");
+
+  const { seed, tier } = viewOptions(location.search);
+  const renderer = await createRenderer(document.querySelector("canvas"), tier);
+  const camera = new Camera();
+  // Replay the same live timeline up to each shot, keeping the history between draws.
+  for (let frame = 0; frame < 16 + offset; frame++) {
+    await new Promise(requestAnimationFrame);
+    renderer.render({ ...camera, seed, time: 11.5 + frame / 30 });
+    await renderer.done();
+  }
+  window.beachReady = true;
+</script>
