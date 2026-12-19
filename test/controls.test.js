@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Camera, viewOptions } from "../src/controls.js";
+import { studies } from "../src/studies.js";
 
 test("time zero freezes, omitted or invalid time stays live, and only known tiers override", () => {
   const live = viewOptions("");
@@ -168,4 +170,43 @@ test("walking is time based, cancels in opposing directions and caps stalls", ()
   assert.equal(eye.distance, distance);
   eye.step(forward, 30);
   assert.ok(eye.distance - distance < 0.1);
+});
+
+test("each look target has a replayable recipe and a movable live view", () => {
+  const targets = JSON.parse(readFileSync(new URL("../docs/look-targets.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(studies).sort(), Object.keys(targets).sort());
+  const degree = Math.PI / 180;
+  for (const [view, { camera, query }] of Object.entries(studies)) {
+    const options = viewOptions(new URLSearchParams({ view, ...query }).toString());
+    assert.equal(options.time, query.t, view);
+    assert.ok(Number.isFinite(query.t), view);
+    assert.ok(String(query.seed ?? "").trim(), view);
+    assert.equal(options.seed, viewOptions("?seed=" + encodeURIComponent(query.seed)).seed, view);
+    for (const key of ["sun", "clouds", "wind", "direction"]) {
+      assert.equal(options[key], query[key], view);
+    }
+
+    const eye = new Camera(options.view);
+    assert.deepEqual({ ...eye }, {
+      ...camera, yaw: camera.yaw * degree, pitch: camera.pitch * degree, fov: camera.fov * degree,
+    }, view);
+    assert.ok(Object.values(eye).every(Number.isFinite), view);
+    assert.ok(eye.height > 0 && eye.fov > 0 && eye.fov < Math.PI, view);
+    const live = viewOptions("?view=" + view);
+    assert.equal(live.time, null, view);
+    const start = new Camera(live.view);
+    assert.deepEqual(eye, start, view);
+    eye.step(new Set(["KeyW", "ArrowRight", "ArrowUp"]), 0.05);
+    assert.ok(eye.distance > start.distance && eye.yaw > start.yaw && eye.pitch > start.pitch, view);
+    eye.toggleHeight();
+    assert.notEqual(eye.height, start.height, view);
+    assert.deepEqual(new Camera(view), start, view);
+  }
+});
+
+test("study names only select poses and leave URL settings to the viewer", () => {
+  const search = "?t=0&seed=malibu&sun=-1&clouds=clear&wind=0&direction=180";
+  const view = "overcast";
+  assert.deepEqual(viewOptions(search + "&view=" + view), { ...viewOptions(search), view });
+  assert.deepEqual(new Camera("constructor"), new Camera());
 });

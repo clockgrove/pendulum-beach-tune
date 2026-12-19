@@ -1,3 +1,5 @@
+import { studies } from "./studies.js";
+
 export const defaultWind = 6;
 export const defaultDirection = 250;
 
@@ -38,6 +40,17 @@ export class Camera {
   distance = 0;
 
   constructor(view) {
+    if (Object.hasOwn(studies, view)) {
+      const { yaw, pitch, fov, offshore, distance, height } = studies[view].camera;
+      this.yaw = yaw * degree;
+      this.pitch = pitch * degree;
+      this.fov = fov * degree;
+      this.offshore = offshore;
+      this.distance = distance;
+      this.height = height;
+      return;
+    }
+
     const sea = view === "sea" || view === true;
     this.yaw = (sea ? 20 : 7) * degree;
     this.pitch = (sea ? -4 : -6) * degree;
