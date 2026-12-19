@@ -24,12 +24,14 @@ function ready() {
   const canvas = document.querySelector("canvas");
   const timing = document.querySelector("#timing");
   const intervals = [];
+  let mismatch = -1;
   function finish() {
     console.warn("beach timing " + JSON.stringify({
       tier: document.querySelector("#tier").textContent,
       size: `${canvas.width}x${canvas.height}`,
       hidden: document.querySelector("#hud").hidden,
       intervals,
+      mismatch,
     }));
     capture.done = true;
   }
@@ -43,7 +45,12 @@ function ready() {
   const observer = new MutationObserver(() => {
     const ms = Number(timing.dataset.elapsed);
     if (performance.now() - ms < warm) return;
-    intervals.push({ frames: Number(timing.dataset.frames), ms, overlay: timing.textContent });
+    const frames = Number(timing.dataset.frames);
+    const average = ms / frames;
+    const expected = `${Math.round(1000 / average)} FPS · ${average.toFixed(1)} ms`;
+    if (timing.textContent !== expected) mismatch = intervals.length;
+    // Keep the report within the capture service's 500-character console limit.
+    intervals.push([frames, ms]);
     elapsed += ms;
     if (elapsed >= 5000) {
       observer.disconnect();
@@ -80,10 +87,9 @@ for (const [i, shot] of shots.entries()) {
   if (!fps) continue;
 
   let frames = 0, elapsed = 0;
-  for (const { frames: count, ms, overlay } of capture.intervals) {
+  assert.equal(capture.mismatch, -1, `${name} HUD mismatch at interval ${capture.mismatch}`);
+  for (const [count, ms] of capture.intervals) {
     assert.ok(Number.isInteger(count) && count > 0 && Number.isFinite(ms) && ms >= 500);
-    const average = ms / count;
-    assert.equal(overlay, `${Math.round(1000 / average)} FPS · ${average.toFixed(1)} ms`);
     frames += count;
     elapsed += ms;
   }
