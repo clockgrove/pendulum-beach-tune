@@ -205,7 +205,7 @@ fn waveHit(a: Waves, b: Waves, ray: vec2f, extent: f32) -> f32 {
   return mix(near, far, above / max(above - below, 0.000001));
 }
 
-fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, quality: f32) -> vec3f {
+fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, pixel: f32, quality: f32) -> vec3f {
   let wind = vec2f(sin(frame.wind.y), cos(frame.wind.y));
   let basis = mat2x2f(wind, vec2f(-wind.y, wind.x));
   let q = transpose(basis) * p;
@@ -228,7 +228,7 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let longSlope = gradientAt(a, a.phase - a.kx * shift.x - a.kz * shift.y);
   let shortSlope = gradientAt(b, b.phase - b.kx * shift.x - b.kz * shift.y);
   let swell = basis * (longSlope + shortSlope) * scale;
-  let face = dot(swell, sun.xz);
+
 
   // Advect shorter waves with the swell's orbital motion. Increase their
   // sampling rate on faces turned towards the eye.
@@ -240,18 +240,37 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let c = waves(ripple, time, span, vec4f(3.83, 5.7, 8.96, 13.65),
                 vec4f(-0.54, 0.89, 0.24, -1.22), vec4f(0.015, 0.011, 0.006, 0.0031));
   let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
-  var fine = gradientAt(c, c.phase) + 0.102 * chop.yz
-           + 0.104 * field(ripple * vec2f(3.6, 2.1) + drift * 2.6, 3.2 * span).yz
-           + 0.081 * field(turn * ripple * 9.4 + drift * 4.1, 8.5 * span).yz
-           + 0.062 * field(ripple * 23.7 + drift * 6.2, 19.0 * span).yz;
+  var fine = gradientAt(c, c.phase) + 0.116 * chop.yz
+           + 0.148 * field(ripple * vec2f(3.6, 2.1) + drift * 2.6, 3.2 * span).yz
+           + 0.115 * field(turn * ripple * 9.4 + drift * 4.1, 8.5 * span).yz
+           + 0.098 * field(ripple * 23.7 + drift * 6.2, 19.0 * span).yz;
   if (quality > 0.0) {
-    fine += 0.047 * field(turn * ripple * 63.0 + drift * 9.8, 48.0 * span).yz;
+    fine += 0.086 * field(turn * ripple * 63.0 + drift * 9.8, 48.0 * span).yz;
   }
-  let slope = swell + basis * fine * (0.035 + strength) * depth * resolved;
+
+  // When a pixel spans many ripples, sample the distribution of facets
+  // in world directions. Radial compression foreshortens the reflections.
+  let radiusScale = 1.0 / (1.0 + 3.5 * down);
+  let projected = ray.xz * radiusScale;
+  let angularWidth = pixel * 3.5 * radiusScale * radiusScale;
+  let driftRate = wind * (0.26 + 0.42 * strength) * time;
+  let group = field(projected * 123.0 - driftRate, 123.0 * angularWidth);
+  let shiftRate = 0.42 * group.x + 0.17 * chop.x;
+  let flecks = field(turn * (projected * 297.0 - 1.9 * driftRate) + shiftRate, 297.0 * angularWidth);
+  let grain = field(projected * 558.0 - 2.7 * driftRate + shiftRate + 0.24 * flecks.x, 558.0 * angularWidth);
+  let distant = smoothstep(0.003, 0.14, span);
+  let facets = 0.22 * group.yz + 0.21 * (transpose(turn) * flecks.yz) + 0.22 * grain.yz;
+  let crossRay = vec2f(ray.z, -ray.x);
+  let spread = facets + 0.7 * crossRay * dot(facets, crossRay);
+  let ripples = basis * fine * resolved + spread * (0.19 + 0.81 * distant);
+  let slope = swell + ripples * (0.035 + strength) * depth;
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-  let transmitted = smoothstep(0.025, 0.17, face) * smoothstep(-0.16, 0.18, h)
-                  * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz));
-  let water = vec3f(0.002, 0.009, 0.019) + vec3f(0.005, 0.125, 0.073) * transmitted;
+  let face = dot(swell + 0.45 * basis * fine * strength * resolved, sun.xz);
+  let transmitted = smoothstep(0.04, 0.2, face) * smoothstep(-0.09, 0.18, h)
+                  * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz))
+                  * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
+  let body = vec3f(0.001, 0.0038, 0.0074) * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
+  let water = body + vec3f(0.003, 0.037, 0.018) * transmitted;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
   let reflected = reflect(ray, normal);
@@ -259,17 +278,17 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let environment = atmosphere(skyRay, 5 + i32(quality));
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.045, 0.12, reflected.y);
-  let skyLight = environment * fresnel(viewCos) * visible * mix(0.94, 0.085, depth);
+  let skyLight = environment * fresnel(viewCos) * visible * mix(0.94, 0.024, depth);
 
   // The specular half vector gives the slope a facet needs to reflect
   // the sun. Fold unresolved slope variance into the solar reflection.
   let required = (ray.xz - sun.xz) / (sun.y + down);
   let error = slope - required;
-  let roughness = 0.009 + strength * (0.016 + 0.062 * smoothstep(0.01, 0.62, span));
+  let roughness = 0.008 + strength * (0.016 + 0.027 * distant);
   let variance = roughness * roughness;
-  let specular = exp(-dot(error, error) / variance) * 0.0018 / (variance * (0.15 + viewCos));
-  let glitter = 18.0 * specular / (18.0 + specular);
-  return mix(bottom, water, depth) + skyLight + vec3f(1.0, 0.425, 0.103) * glitter * resolved;
+  let specular = exp(-dot(error, error) / variance) * 0.00096 / (variance * (0.15 + viewCos));
+  let glitter = 9.0 * specular / (9.0 + specular) * smoothstep(0.0, 0.005, -ray.y);
+  return mix(bottom, water, depth) + skyLight + vec3f(1.0, 0.32, 0.052) * glitter;
 }
 
 fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
@@ -298,7 +317,7 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
     color = sand(ray, p, wet, width, footprint, quality);
   }
   if (cover > 0.0 && !skipSea) {
-    color = mix(color, sea(ray, p, time, edge, eye.y, footprint, quality), cover);
+    color = mix(color, sea(ray, p, time, edge, eye.y, footprint, pixel, quality), cover);
   }
   if (abs(edge) < 0.65) {
     let bubbles = field(p * 118.0, width * 118.0).x;
@@ -311,7 +330,8 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   }
   let spread = 0.13 * max(0.0, distanceM - 12.0);
   let land = 1.0 - smoothstep(-1.5 - spread, spread, hit.x);
-  let mist = 1.0 - exp(-distanceM * mix(0.0035, 0.021, land));
+  let seaMist = 0.19 * (1.0 - exp(-distanceM * 0.003));
+  let mist = mix(seaMist, 1.0 - exp(-distanceM * 0.021), land);
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
   var haze = vec3f(0.034, 0.037, 0.045) + vec3f(0.115, 0.044, 0.015) * glow;
   if (land > 0.0 && distanceM > 32.0) {

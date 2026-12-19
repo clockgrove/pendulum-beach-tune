@@ -54,13 +54,33 @@ for (const name of Object.keys(winds)) {
   }
 }
 
+function greenPixels({ data }) {
+  let count = 0;
+  for (let i = data.length / 2; i < data.length; i += 4) {
+    if (data[i + 1] > Math.max(data[i], data[i + 2]) + 8) count++;
+  }
+  return count;
+}
+
+function glint(data, i) {
+  return data[i] >= 150 && data[i] > data[i + 2];
+}
+
+function changingGlints(a, b) {
+  let count = 0;
+  for (let i = 390 * a.width * 4; i < a.data.length; i += 4) {
+    if (Math.abs(a.data[i] - b.data[i]) >= 8 && glint(a.data, i) !== glint(b.data, i)) count++;
+  }
+  return count;
+}
+
 // Measure the horizontal spread of bright, warm reflections below the horizon.
 function glitter({ data, width, height }) {
   let count = 0, squared = 0;
   for (let y = 390; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      if (data[i] < 150 || data[i] <= data[i + 2]) continue;
+      if (!glint(data, i)) continue;
       count++;
       squared += (x + 0.5 - width / 2) ** 2;
     }
@@ -92,6 +112,7 @@ const wind = {
   moderateToRough: change(moderate, rough),
   direction: change(moderate, turned),
 };
+const green = { calm: greenPixels(calm), moderate: greenPixels(moderate), rough: greenPixels(rough) };
 const road = { calm: glitter(calm), moderate: glitter(moderate), rough: glitter(rough) };
 const { pitch, fov } = new Camera(true);
 const horizon = Math.floor(540 * (1 + Math.tan(pitch) / Math.tan(fov / 2)));
@@ -103,14 +124,21 @@ const motion = sequence.slice(1).map((name, i) => {
     offshore: change(a, b, horizon + 2, horizon + 10),
     swell: change(a, b, horizon + 10, horizon + 40),
     water: change(a, b),
+    changingGlints: changingGlints(a, b),
   };
 });
 
-console.log(JSON.stringify({ adapter, shots, timing, winds, wind, road, horizon, motion, look }));
+console.log(JSON.stringify({ adapter, shots, timing, winds, wind, green, road, horizon, motion, look }));
+assert.equal(timing.pairs, 40);
+for (const key of ["medianFullMs", "medianBaselineMs", "medianPairedSeaMs"]) {
+  assert.ok(Number.isFinite(timing[key]) && timing[key] > 0, `Invalid ${key}: ${timing[key]}`);
+}
+assert.ok(green.rough >= 100 && green.rough > green.calm, "Expected more green-lit water in rough seas");
 for (const [name, delta] of Object.entries(wind)) {
   assert.ok(delta.mean > 1, `Little change in the water for ${name}`);
 }
 for (const frame of motion) {
+  assert.ok(frame.changingGlints > 0, `No changing glints at ${frame.name}`);
   assert.ok(frame.water.mean > 0.1, `Water stopped moving at ${frame.name}`);
   assert.ok(frame.horizon.mean <= 1 && frame.horizon.p99 <= 4, `Horizon shimmer at ${frame.name}`);
   assert.ok(frame.offshore.mean <= 2 && frame.offshore.p99 <= 10, `Offshore shimmer at ${frame.name}`);
