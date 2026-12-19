@@ -67,6 +67,37 @@ for (const [view, { regions, ratios, features }] of Object.entries(views)) {
   });
 }
 
+test("blackening the sea removes the lit-swell measurements but leaves the horizon glow", t => {
+  const image = jpeg.decode(readFileSync(new URL("reference/lit-swell.jpg", root)));
+  // Cover the sea in the original photograph independently of the configured sample positions.
+  const stride = image.width * 4;
+  image.data.fill(Buffer.from([0, 0, 0, 255]), 184 * stride, 424 * stride);
+  const rows = compareFrame(t, "lit-swell", image, 1);
+  assert.deepEqual(Object.fromEntries(rows.map(row => [row.name, row.pass])), {
+    "backlit crest": false,
+    trough: false,
+    "horizon glow": true,
+    "backlit crest/trough": false,
+    "backlit crest/horizon glow": false,
+    "swell crests": false
+  });
+  const actual = Object.fromEntries(rows.map(row => [row.name, row.actual]));
+  assert.deepEqual(actual["backlit crest"], [0, 0, 0]);
+  assert.deepEqual(actual.trough, [0, 0, 0]);
+  assert.equal(actual["backlit crest/trough"], null);
+  assert.equal(actual["backlit crest/horizon glow"], 0);
+  assert.equal(actual["swell crests"], null);
+});
+
+test("a transparent corner outside the swash-foam samples leaves all seven measurements unchanged", t => {
+  const image = jpeg.decode(readFileSync(new URL("reference/swash-foam.jpg", root)));
+  const original = compareFrame(t, "swash-foam", image, 0);
+  assert.equal(original.length, 7);
+  assert.ok(original.every(row => row.pass));
+  image.data[3] = 0;
+  assert.deepEqual(compareFrame(t, "swash-foam", image, 0), original);
+});
+
 test("blackening the photo fails colour and removes the bright swash rim", t => {
   const image = jpeg.decode(readFileSync(new URL("reference/swash-foam.jpg", root)));
   image.data.fill(Buffer.from([0, 0, 0, 255]));
