@@ -98,7 +98,10 @@ struct Surface {
   let p = (point.position.xy + frame.viewport.zw - 0.5 * frame.viewport.xy) * pixel;
   let ray = normalize(basis * vec3f(p.x, -p.y, 1));
   let distanceM = shoreDistance(eye, ray);
-  let rgb = radiance(ray, eye, distanceM, frame.settings.x, frame.settings.y, frame.settings.z, pixel);
+  var rgb = radiance(ray, eye, distanceM, frame.settings.x, frame.settings.y, frame.settings.z, pixel);
+  if (eye.y > base && ray.y < 0.0) {
+    rgb = cloudLayer(rgb, eye, ray, distanceM, 20 + 10 * i32(frame.settings.z));
+  }
   return Surface(hdrColor(rgb), 1.0 - nearClip / (distanceM * dot(ray, basis[2])));
 }
 
