@@ -13,7 +13,6 @@ function showError(error) {
 async function start() {
   const canvas = document.querySelector("canvas");
   const options = viewOptions(location.search);
-  const { seed, wind, direction } = options;
   const renderer = await createRenderer(canvas, options.tier);
   const camera = new Camera(options.view);
   const frozen = options.time !== null;
@@ -46,7 +45,8 @@ async function start() {
       move(previous === null ? 0 : (now - previous) / 1000);
       previous = now;
       const time = options.time ?? Math.max(0, now - startedAt) / 1000;
-      renderer.render({ ...camera, time, seed, wind, direction, frozen });
+      const { seed, sun, clouds, wind, direction } = options;
+      renderer.render({ ...camera, time, seed, sun, clouds, wind, direction, frozen });
       if (remaining) remaining--;
       await renderer.done();
 
@@ -70,7 +70,7 @@ async function start() {
     }
   }
 
-  const move = bindControls(canvas, camera, invalidate);
+  const move = bindControls(canvas, camera, invalidate, options);
   window.addEventListener("resize", invalidate);
   invalidate();
 }

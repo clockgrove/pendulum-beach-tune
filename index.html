@@ -11,7 +11,7 @@
   </head>
   <body>
     <canvas
-      aria-label="Malibu beach at golden hour. Drag or use arrow keys to look around. Walk with W and S. Press C to crouch or stand."
+      aria-label="Malibu beach. Drag or use arrow keys to look around. Walk with W and S. Press C to crouch or stand."
     ></canvas>
     <div id="hud" hidden>
       <aside aria-label="Rendering performance">
@@ -22,6 +22,36 @@
         <span id="tier" aria-label="Quality tier"></span>
         <span id="adapter"></span>
       </aside>
+      <button id="weather-toggle" popovertarget="weather">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" />
+          <path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4" />
+        </svg>
+        Weather
+      </button>
+      <div id="weather" popover role="group" aria-label="Weather">
+        <div>
+          <label for="sun">Sun height</label>
+          <output for="sun"></output>
+        </div>
+        <input id="sun" type="range" min="-3" max="5" step="0.1" />
+        <div class="endpoints" aria-hidden="true">
+          <span>Dusk</span><span>Golden hour</span>
+        </div>
+        <div>
+          <label for="clouds">Clouds</label>
+          <select id="clouds">
+            <option value="clear">Clear</option>
+            <option value="scattered">Scattered</option>
+            <option value="overcast">Overcast</option>
+          </select>
+        </div>
+        <div>
+          <label for="wind">Wind speed</label>
+          <output for="wind"></output>
+        </div>
+        <input id="wind" type="range" min="0" max="25" step="0.1" />
+      </div>
       <div id="controls" role="group" aria-label="Beach controls">
         <span id="look" title="Drag or use the arrow keys">
           <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -15,6 +15,24 @@ test("time zero freezes, omitted or invalid time stays live, and only known tier
   assert.equal(viewOptions("?tier=ultra").tier, undefined);
 });
 
+test("sun height and cloud cover default to clear golden hour in every view", () => {
+  for (const search of ["", "?sun=&clouds=", "?view=rock&sun=NaN&clouds=fog"]) {
+    const options = viewOptions(search);
+    assert.equal(options.sun, 5);
+    assert.equal(options.clouds, "clear");
+  }
+  assert.equal(viewOptions("?sun=-9").sun, -3);
+  assert.equal(viewOptions("?sun=12").sun, 5);
+  assert.equal(viewOptions("?sun=0").sun, 0);
+  assert.equal(viewOptions("?clouds=overcast").clouds, "overcast");
+  for (const view of ["shore", "swash", "rock", "sea"]) {
+    const options = viewOptions(`?view=${view}&sun=-1.5&clouds=scattered&wind=20`);
+    assert.equal(options.sun, -1.5);
+    assert.equal(options.clouds, "scattered");
+    assert.equal(options.wind, 20);
+  }
+});
+
 test("wind speed is bounded and direction wraps in degrees", () => {
   for (const search of ["", "?wind=&direction=", "?wind=NaN&direction=Infinity"]) {
     const options = viewOptions(search);
