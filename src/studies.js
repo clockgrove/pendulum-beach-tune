@@ -17,9 +17,9 @@ export const studies = {
     photography: { exposure: -0.54, balance: [0.98, 1, 0.96] },
   },
   "swash-eye": {
-    camera: { offshore: -3.75, distance: -13, height: 0.85, yaw: 20.55, pitch: 2, fov: 31.96 },
-    query: { t: 14, seed: 8, sun: 3.2, clouds: "clear", wind: 6, direction: 250 },
-    photography: { exposure: -0.2, balance: [0.97, 1, 0.7] },
+    camera: { offshore: -3.1145, distance: -14.3222, height: 1.0668, yaw: 19.5058, pitch: -1.6214, fov: 32.1939 },
+    query: { t: 5.5, seed: 8, sun: 3.2, clouds: "clear", wind: 6, direction: 250 },
+    photography: { balance: [0.573, 0.7, 0.683], saturation: 1.241, contrast: 1.136 },
   },
   "wet-sand-sheen": {
     camera: { offshore: -2.6, distance: -14, height: 0.68, yaw: 26.08, pitch: -10.84, fov: 31.56 },
