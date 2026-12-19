@@ -507,7 +507,11 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let fill = select(mix(0.52, 1.0, light), 1.0, overcast());
   let reflectedLight = select(skyLight, environment * (0.09 + 0.18 * fresnel(viewCos)) * visible, overcast());
   let color = fill * (diffuse + reflectedLight) + vec3f(1.0, 0.24, 0.02) * glitter * light;
-  let breaking = gale() * smoothstep(0.022, 0.056, down) * smoothstep(0.0, 0.85, scale);
+  // Shoaling surf breaks in lighter air. Offshore, whitecaps build with
+  // wind power and only the stronger gusts strip spray from their tops.
+  let onset = smoothstep(8.0, 20.0, frame.wind.x);
+  let caps = gale() * onset * onset * onset;
+  let breaking = caps * smoothstep(0.022, 0.056, down) * smoothstep(0.0, 0.85, scale);
   if (breaking == 0.0) { return color; }
 
   let short = heightAt(b, b.phase - b.kx * shift.x - b.kz * shift.y);
@@ -520,7 +524,7 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let white = ambient(vec3f(0.18, 0.21, 0.26)) + 0.49 * light * sunlight;
   let surface = mix(color, white, breaking * sqrt(cap) * froth);
   let spray = spindrift(a, b, q, travel, down, h, scale, eyeHeight, time, width, quality);
-  return mix(surface, white + 0.39 * light * sunlight, breaking * spray);
+  return mix(surface, white + 0.39 * light * sunlight, breaking * onset * onset * spray);
 }
 
 // Two overlapping short advections keep the texture moving with the
