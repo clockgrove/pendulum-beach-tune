@@ -112,7 +112,8 @@ async function start() {
   let remaining;
   let previous;
   const startedAt = performance.now();
-  const framePeriod = 1000 / 60;
+  // Round the 60 Hz period down to 16 ms to leave room for timer jitter.
+  const framePeriod = Math.floor(1000 / 60);
   let deadline;
   let measuredFrom = startedAt;
   let frames = 0;

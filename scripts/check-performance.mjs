@@ -90,14 +90,14 @@ for (const [i, shot] of shots.entries()) {
   assert.equal(capture.mismatch, -1, `${name} HUD mismatch at interval ${capture.mismatch}`);
   for (const [count, ms] of capture.intervals) {
     assert.ok(Number.isInteger(count) && count > 0 && Number.isFinite(ms) && ms >= 500);
+    // LOOK.md supplies no phone budget. Use 30 FPS until one is specified.
+    const rate = 1000 * count / ms;
+    if (rate < fps) failures.push(`${name}: ${count} frames in ${ms} ms below ${fps} FPS`);
     frames += count;
     elapsed += ms;
   }
   assert.ok(elapsed >= 5000);
   const actual = 1000 * frames / elapsed;
   console.log(JSON.stringify({ name, ...capture, frames, elapsed, fps: actual, ms: elapsed / frames }));
-  // LOOK.md supplies no phone budget. Use 30 FPS until one is specified.
-  if ((name === "desktop" ? Math.round(actual) : actual) < fps)
-    failures.push(`${name}: ${actual.toFixed(2)} FPS below ${fps} FPS`);
 }
 assert.equal(failures.length, 0, failures.join(", "));

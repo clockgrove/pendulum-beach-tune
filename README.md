@@ -68,14 +68,15 @@ node scripts/check-performance.mjs OUTPUT_DIRECTORY
 ```
 
 The overlay counts frames completed by the GPU. On high, the live renderer schedules
-60 frames per second independently of the display refresh rate. A slower display can
+a frame every 16 ms independently of the display refresh rate. A slower display can
 show fewer frames than the GPU completes.
 
 The check saves the desktop and phone overlays as `desktop.png` and `phone.png`, plus the
 1920 × 1080 still above as `beach.png`. Both tiers run on the same GPU. The desktop target is
 60 FPS at 1920 × 1080 on high. For the phone viewport at 390 × 844 on low, the check uses
 30 FPS (33.3 ms per frame) as a working target because the [look spec](docs/LOOK.md)
-doesn't specify a phone frame time.
+doesn't specify a phone frame time. After warm-up, the check requires every complete
+overlay interval over at least five seconds to meet its tier's minimum FPS before rounding.
 
 ## Read the swash
 
