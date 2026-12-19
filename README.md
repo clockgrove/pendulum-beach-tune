@@ -1,12 +1,57 @@
 # pendulum-beach-tune
 
-A Malibu beach at the golden hour, live in the browser on WebGPU: the story is [docs/BRIEF.md](docs/BRIEF.md).
+[Visit the beach](https://clockgrove.github.io/pendulum-beach-tune/) in a WebGPU browser with
+graphics acceleration enabled. Start at the edge of the wash and look down the Malibu shoreline
+at golden hour. The sky, light, water and sand are generated on the GPU. The sea and beach are
+planes for now. [The brief](docs/BRIEF.md) describes the full scene we're building toward.
 
-It is built by [Pendulum](https://github.com/clockgrove/pendulum), which turns GitHub issues into reviewed, merged pull
-requests with a coding agent. Each part of the scene is an Objective issue; follow the closed ones to see how it was
-made.
+Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or **S** or the
+on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower your eyes to
+the waterline. Press **C** again or tap **Stand** to get up.
+
+## Repeat a view
+
+Open [a paused view](https://clockgrove.github.io/pendulum-beach-tune/?t=12&seed=8&tier=high)
+or set the URL parameters yourself.
+
+| Parameter | Effect |
+| --- | --- |
+| `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
+| `seed=8` | Use the same procedural detail. Any string works. |
+| `tier=high` | Choose `low`, `medium` or `high`. By default the device determines the tier. |
+| `hud=0` | Hide telemetry and controls for a clean capture. |
+
+Use the same viewport, device and tier for comparisons. Wait for `window.beachReady` after
+navigation or camera changes so the GPU can finish accumulating samples. On a machine with the
+[GPU capture service](AGENTS.md), run
+
+```sh
+node scripts/gpu-capture.mjs --out shots --ready 'window.beachReady' \
+  '/index.html?t=12&seed=8&tier=high&hud=0@1920x1080' \
+  '/index.html?t=12&seed=8&tier=high&hud=0@390x844'
+```
+
+## Run locally
+
+Serve this directory with `python3 -m http.server 8000 --bind 127.0.0.1` and open
+[localhost](http://localhost:8000/). The site requires no build. Pushes to `main` publish
+`index.html` and `src/` through GitHub Pages.
+
+To run the unit tests and a small software WebGPU render with Node.js 26, run
+
+```sh
+npm ci
+npx playwright install --only-shell chromium
+npm test
+```
+
+The `ci` job installs the browser automatically. Judge the image on full-size real GPU captures.
+
+The project is built by [Pendulum](https://github.com/clockgrove/pendulum), which turns GitHub
+issues into reviewed, merged pull requests with a coding agent. Follow the closed Objective issues
+to see how each part was made.
 
 ## License
 
-Code: MIT ([LICENSE](LICENSE)). Third-party assets and libraries: [CREDITS.md](CREDITS.md). Reference photographs:
-[reference/SOURCES.md](reference/SOURCES.md).
+The code is [MIT licensed](LICENSE). See [credits](CREDITS.md) for third-party libraries and
+[photo sources](reference/SOURCES.md) for the reference images.
