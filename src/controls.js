@@ -110,8 +110,8 @@ function bindWeather(options, invalidate) {
   });
 }
 
-export function bindControls(canvas, camera, invalidate, options = viewOptions("")) {
-  if (document.querySelector("#weather")) bindWeather(options, invalidate);
+export function bindControls(canvas, camera, invalidate, options) {
+  bindWeather(options, invalidate);
   const held = new Set();
   let drag = null;
   const crouch = document.querySelector("#crouch");
