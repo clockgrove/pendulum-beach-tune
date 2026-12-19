@@ -72,9 +72,9 @@ export const studies = {
     photography: { balance: [2, 2.357, 1.927], saturation: 1.16, contrast: 0.767 },
   },
   "malibu-coast": {
-    camera: { offshore: 17.0139, distance: 0, height: 11.134, yaw: 188.068, pitch: 13.5347, fov: 41.4981 },
+    camera: { offshore: 15.326, distance: 0, height: 7.104, yaw: 185.862, pitch: 14.828, fov: 38.146 },
     query: { t: 12, seed: 10, sun: 5, clouds: "scattered", wind: 6, direction: 250 },
-    photography: { balance: [0.72, 0.636, 0.512], saturation: 1.51, contrast: 1.887 },
+    photography: { balance: [0.871, 0.739, 0.585], saturation: 1.167, contrast: 1.775 },
   },
   "sky-golden-hour": {
     camera: { offshore: 146.641, distance: 0, height: 2.12, yaw: 20, pitch: 4.6, fov: 22.535 },
