@@ -10,6 +10,14 @@ Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or
 on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower your eyes to
 the waterline. Press **C** again or tap **Stand** to get up.
 
+Tap or click anywhere to start the sound. Use **Sound** (the speaker icon on small screens) or
+press **M** to mute or turn it back on. **M** also works with the controls hidden. A paused view
+keeps playing the mix at that instant.
+
+Web Audio synthesizes the sound in the page. Breaking waves drive a low boom, moving shallow
+water hisses, and the retreating wash rattles the pebbles. The wind grows louder with speed
+and comes from upwind. Turn, walk or crouch to hear how the sounds shift around you.
+
 ## Repeat a view
 
 Open [a paused view](https://clockgrove.github.io/pendulum-beach-tune/?t=12&seed=8&tier=high)
