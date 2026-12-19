@@ -18,6 +18,31 @@ Pixels inside the selected view's boxes and scan lines must be opaque. An alpha 
 gives status 2. Transparency elsewhere has no effect.
 A passing frame still needs a full-size visual review. These samples cannot judge motion or detail elsewhere.
 
+## Capture all 17 studies
+
+From the repository root on a machine with the [GPU capture service](../AGENTS.md#a-real-gpu) running
+and `GPU_CAPTURE` set, run
+
+```sh
+node scripts/check-look.mjs shots > look.json
+```
+
+Each [study](../src/studies.js) pairs a camera pose with a time, seed and weather settings. The command
+opens the beach page at 1920 × 1080 on high with the HUD hidden and waits for `window.beachReady` for
+each view. It copies the original PNGs into `shots/`, replacing files with the same names. The JSON report
+records the GPU `adapter` and a `frames` array. Each frame includes its `view`, replay `path`, PNG `file`,
+console messages and all measurement `rows` in the format above.
+
+Even if a target misses, the command saves every frame and reports every row. The default check exits 1
+for any miss and 0 when all rows pass. To collect measurements during development, run
+`node scripts/check-look.mjs shots --report > look.json`. This mode exits 0 even for misses.
+Both modes exit 2 for input or capture errors.
+
+Open each PNG at full size beside the matching photograph in the index below. For example, compare
+`shots/swash-foam.png` with `reference/swash-foam.jpg`. Check that the scan crosses the foam rim and
+that the sampled opening belongs to a foam cell. To revisit a frame, [serve the checkout](../README.md#run-locally)
+and open the report's `path` on that server using the same GPU and viewport.
+
 ## View index
 
 [look-targets.json](look-targets.json) gives the complete recipe for each row, including the coordinates,
