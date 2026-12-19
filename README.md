@@ -18,6 +18,7 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
+| `view=wash` | Start crouched 20 cm above the waterline, looking down through the wash at the sand. |
 | `view=swash` | Start crouched on the sand looking along the moving edge of the wash. |
 | `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
 | `view=shore` | Stand and look along the beach with the sand in the foreground. |
