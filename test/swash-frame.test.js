@@ -33,7 +33,8 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       const write = GPUQueue.prototype.writeTexture;
       GPUQueue.prototype.writeTexture = function (destination, data, layout, size) {
         write.call(this, destination, data, layout, size);
-        uploads.push({ format: destination.texture.format, data: data.slice() });
+        const { label, format } = destination.texture;
+        uploads.push({ label, format, data: data.slice() });
       };
       const channels = ["depth", "vx", "vz", "breaking"];
       const results = [];
@@ -53,7 +54,16 @@ test("the renderer uploads the swash fields available to sound on each new tick"
         const state = renderer.swash;
         const changed = channels.filter((name) => state[name].some((v, i) => v !== (previous?.[name][i] ?? 0)));
         previous = Object.fromEntries(channels.map((name) => [name, state[name].slice()]));
-        const matching = uploads.map(({ format, data }) => {
+        const matching = uploads.map(({ label, format, data }) => {
+          if (label === "foam") {
+            const matches = format === "rgba16float" && data.length === 4 * state.width * state.height &&
+              state.foam.every((v, i) => {
+                const row = Math.floor(i / state.width);
+                return data[4 * i] === Math.f16round(v) && data[4 * i + 1] === Math.f16round(state.reach[row]) &&
+                  data[4 * i + 2] === Math.f16round(state.strand[row]) && data[4 * i + 3] === 0;
+              });
+            return matches ? label : "mismatch";
+          }
           const fields = format === "rgba16float" ? channels : ["bed", "wetness"];
           const matches = data.length === state.width * state.height * fields.length &&
             fields.every((name, c) => state[name].every((v, i) => Math.f16round(v) === data[i * fields.length + c]));
@@ -67,7 +77,7 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       }
       return { results, walk };
     });
-    const updated = { changed: ["depth", "vx", "vz", "breaking"], matching: ["rg16float", "rgba16float"] };
+    const updated = { changed: ["depth", "vx", "vz", "breaking"], matching: ["foam", "rg16float", "rgba16float"] };
     const reused = { changed: [], matching: [] };
     assert.deepEqual(frames.results, [updated, reused, updated, updated, reused, updated, reused, updated]);
     assert.deepEqual(frames.walk, [

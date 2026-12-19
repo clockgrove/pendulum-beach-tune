@@ -118,6 +118,7 @@ fn fresnel(cosine: f32) -> f32 {
 @group(0) @binding(5) var flow: texture_2d<f32>;
 @group(0) @binding(6) var<uniform> grid: vec4f;
 @group(0) @binding(7) var terrain: texture_2d<f32>;
+@group(0) @binding(8) var foam: texture_2d<f32>;
 
 fn lightSpace(p: vec3f) -> vec3f {
   let right = normalize(vec3f(sun.z, 0, -sun.x));
@@ -483,11 +484,27 @@ fn carried(p: vec2f, velocity: vec2f, time: f32, width: f32) -> vec3f {
   return mix(a, b, smoothstep(0.0, 0.5, abs(phase.x - 0.5)));
 }
 
+// The gap between the two nearest centres vanishes along shared films.
+fn cellGap(p: vec2f) -> f32 {
+  var nearest = vec2f(10.0);
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let cell = vec2i(floor(p)) + vec2i(x, y);
+      let jitter = vec2f(lattice(cell), lattice(cell + vec2i(31, 17)));
+      let delta = vec2f(cell) + 0.5 + 0.89 * jitter - p;
+      let d = dot(delta, delta);
+      nearest = vec2f(min(nearest.x, d), min(nearest.y, max(nearest.x, d)));
+    }
+  }
+  return sqrt(nearest.y) - sqrt(nearest.x);
+}
+
 fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,
          quality: f32, light: f32, contact: f32) -> vec3f {
   let uv = gridUV(hit);
   let water = textureSampleLevel(flow, linear, uv, 0);
   let ground = textureSampleLevel(terrain, linear, uv, 0);
+  let film = textureSampleLevel(foam, linear, uv, 0).xyz;
   let depth = water.x;
   let velocity = water.yz;
   let speed = length(velocity);
@@ -508,7 +525,15 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let cover = smoothstep(-aa, aa, edge) * smoothstep(0.0002, 0.0018, depth);
   let wet = max(cover, ground.y);
   if (cover == 0.0) {
-    return sand(ray, hit, p, wet, 0.0, width, footprint, quality, light) * (1.0 - 0.92 * contact);
+    let beach = sand(ray, hit, p, wet, 0.0, width, footprint, quality, light) * (1.0 - 0.92 * contact);
+    // Only the strength drains away. The scallops and bubbles stay on the sand.
+    let gap = abs(hit.x - film.y + 0.08 * ruffle.x + 0.046 * ragged.x + 0.014 * froth.x);
+    if (film.z == 0.0 || gap > 0.05 + aa) { return beach; }
+    let bead = field(p * 335.0, size * 335.0).x;
+    let radius = 0.006 + 0.032 * film.z + 0.019 * froth.x + 0.012 * bead;
+    let deposit = (1.0 - smoothstep(radius - aa, radius + aa, gap)) * smoothstep(0.0, 0.4, film.z);
+    let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * 0.42) * (0.92 + froth.x * 0.42 + bead);
+    return mix(beach, white, deposit * 0.03 / (0.03 + aa));
   }
 
   let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);
@@ -544,21 +569,26 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let rim = (1.0 - smoothstep(0.009, 0.022 + aa, abs(edge - 0.017))) * 0.03 / (0.03 + aa);
   let bubbles = field(p * 347.0 + 1.7 * grain.x, size * 347.0).x;
   let fizz = field(turn * p * 853.0 + fine.x, size * 853.0).x;
-  let holes = abs(ripple.x + 0.39 * grain.x + 0.19 * fine.x + 0.12 * bubbles);
-  let lace = 1.0 - smoothstep(0.025, 0.053 + 1.8 * size, holes);
-  let fringe = (1.0 - smoothstep(0.025, 0.19, edge)) * (0.64 + rolls.x);
-  let breaker = smoothstep(0.045, 0.8, water.w + (0.38 * rolls.x + 0.29 * grain.x) * sqrt(water.w));
-  // On the return flow, thin remnants separate into stranded clusters.
+  let density = max(film.x, water.w);
+  let supply = density + sqrt(density) * (0.42 * rolls.x + 0.25 * ripple.x + 0.17 * grain.x);
+  let thickness = supply * (0.32 + 0.78 * supply) - 0.12 + 0.12 * fine.x + 0.16 * bubbles;
+  var lace = smoothstep(0.0, 0.78, thickness);
+  if (density > 0.0 && size < 0.03) {
+    let cells = turn * p * 10.5 + 0.68 * vec2f(rolls.x, ripple.x) + 0.16 * vec2f(grain.x, fine.x);
+    let drift = turn * velocity * 10.5;
+    let phase = fract(vec2f(time * 1.7) + vec2f(0, 0.5));
+    let a = cellGap(cells - drift * (phase.x - 0.5) / 1.7);
+    let b = cellGap(cells - drift * (phase.y - 0.5) / 1.7 + 13.7);
+    let gap = mix(a, b, smoothstep(0.0, 0.5, abs(phase.x - 0.5)));
+    let blur = 0.014 + size * 12.0;
+    let walls = 1.0 - smoothstep(thickness - blur, thickness + blur, gap);
+    lace = mix(walls, lace, smoothstep(0.009, 0.03, size));
+  }
   let uprush = smoothstep(-0.08, 0.24, -velocity.x);
-  let supply = max(uprush, smoothstep(0.002, 0.011, depth));
-  let density = max(rim, breaker) + fringe * 0.47;
-  let gaps = smoothstep(0.1, 0.2, holes + 0.18 * froth.x - 0.13 * density);
-  let clusters = density * (1.0 - gaps) * mix(0.09, 0.9, supply);
-  let threads = lace * (fringe + 0.79 * sqrt(breaker)) * mix(0.42, 1.0, supply);
-  let foam = clamp(clusters + threads + 0.24 * rim * uprush, 0.0, 1.0);
+  let coverage = max(lace * smoothstep(0.05, 0.33, density), rim * uprush);
   let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
             * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
-  return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, foam), cover);
+  return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, coverage), cover);
 }
 
 fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
