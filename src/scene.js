@@ -324,14 +324,16 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, foot
   let dune = field(turn * hit * 0.29 + 0.36 * driftMap.yz, footprint * 0.36);
   let distant = vec2f(-grade, 0) + 0.034 * transpose(turn) * dune.yz + 0.017 * driftMap.yz;
   let banks = mix(filteredBed(hit, footprint).yz, distant, dry * smoothstep(0.035, 0.56, footprint));
-  let slopes = -banks + (0.09 + 0.91 * dry) * relief;
+  let slopes = -banks + (0.09 + 0.91 * dry) * relief + 1.6 * cover * ridge * gradient;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
   let direct = mix(4.0 * sunlight * max(dot(n, sun), 0.0),
                    vec3f(1.26, 1.02, 0.72) * max(dot(n, underSun), 0.0), cover);
-  let diffuse = vec3f(0.23, 0.27, 0.35) + light * direct;
-  let damp = mix(vec3f(0.105, 0.069, 0.046), vec3f(0.166, 0.137, 0.104), cover);
+  let ambient = mix(vec3f(0.23, 0.27, 0.35), vec3f(0.245, 0.255, 0.30), cover);
+  let diffuse = ambient + light * direct;
+  let damp = mix(vec3f(0.105, 0.069, 0.046), vec3f(0.218, 0.134, 0.083), cover);
   let albedo = mix(vec3f(0.34, 0.236, 0.138), damp, wet);
-  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * grit;
+  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18
+              + mix(0.16 * small.x + 0.91 * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
     color += (1.0 - cover) * wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
@@ -507,7 +509,8 @@ fn causticLight(bottom: vec2f, depth: f32, velocity: vec2f, time: f32, span: f32
   let rolls = carried(p * 4.5, velocity * 4.5, time, span * 4.5);
   let ripple = carried(p * 14.0 + 0.6 * rolls.x, velocity * 14.0, time, span * 14.0);
   let wave = carried(p * 37.0 + ripple.x, velocity * 37.0, time, span * 37.0);
-  let q = p * vec2f(17, 13) + vec2f(ripple.x, rolls.x) + 0.22 * vec2f(wave.x, ripple.x);
+  let crossWave = carried(p.yx * 23.0 + rolls.x + 0.35 * wave.x, velocity.yx * 23.0, time, span * 23.0);
+  let q = p * vec2f(13, 10) + vec2f(ripple.x, rolls.x) + 0.45 * vec2f(wave.x, crossWave.x);
   let cell = vec2i(floor(q));
   var nearest = 4.0;
   var second = 4.0;
@@ -522,10 +525,12 @@ fn causticLight(bottom: vec2f, depth: f32, velocity: vec2f, time: f32, span: f32
     }
   }
   // Broaden the focal line under a pixel footprint, preserving its integral.
-  let width = sqrt(0.035 * 0.035 + 400.0 * span * span);
+  let line = 0.028 + 0.018 * crossWave.x;
+  let width = sqrt(line * line + 400.0 * span * span);
   let gap = (sqrt(second) - sqrt(nearest)) / width;
-  let ridge = 0.035 / width * exp(-gap * gap);
-  return lit * (1.0 + focus * (4.8 * ridge - 0.38));
+  let ridge = line / width * (exp(-gap * gap) + 0.085 * exp(-0.06 * gap * gap));
+  let strength = 3.4 + 2.7 * wave.x + 2.0 * ripple.x;
+  return lit * (1.0 + focus * (strength * ridge - 0.32));
 }
 
 fn bedRay(ray: vec3f, normal: vec3f, depth: f32, slope: vec2f) -> vec3f {
@@ -536,7 +541,8 @@ fn bedRay(ray: vec3f, normal: vec3f, depth: f32, slope: vec2f) -> vec3f {
 
 fn waterBody(bottom: vec3f, path: f32) -> vec3f {
   let transmission = exp(-path * vec3f(9.0, 5.5, 4.8));
-  return mix(vec3f(0.006, 0.032, 0.042), bottom, transmission);
+  let scatter = mix(vec3f(0.006, 0.018, 0.023), vec3f(0.006, 0.029, 0.047), smoothstep(0.06, 0.20, path));
+  return mix(scatter, bottom, transmission);
 }
 
 fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,

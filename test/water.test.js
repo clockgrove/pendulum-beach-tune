@@ -35,6 +35,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     samples[519] = vec4f(bottom, 0);
     samples[520] = vec4f(waterSurface(glint, up, 0.03, 0, 1, bottom), 0);
     samples[521] = vec4f(waterSurface(glint, up, 0.03, 0, 0, bottom), 0);
+    samples[522] = vec4f(waterBody(bottom, 0.08), 0);
   }
 }
 `;
@@ -60,7 +61,7 @@ test("shallow water refracts the bed, reflects the sky and focuses moving sunlig
       const pipeline = await device.createComputePipelineAsync({
         layout: "auto", compute: { module, entryPoint: "probe" },
       });
-      const size = 522 * 16;
+      const size = 523 * 16;
       const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
       const read = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const group = device.createBindGroup({
@@ -79,11 +80,12 @@ test("shallow water refracts the bed, reflects the sky and focuses moving sunlig
       return Array.from({ length: size / 16 }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 4)));
     }, sceneWGSL + probes);
     const line = output.slice(0, 512);
-    const [trace, shallow, green, blue, down, grazing, sky, bed, glint, shaded] = output.slice(512);
+    const [trace, shallow, green, blue, down, grazing, sky, bed, glint, shaded, wash] = output.slice(512);
     // Snell's law takes the horizontal component from 0.8 to 0.6 in water.
     assert.ok(Math.abs(trace[0] - 0.075) < 0.001 && Math.abs(trace[2] - 0.125) < 0.001);
     assert.equal(trace[1], 0);
     assert.ok(shallow[0] > shallow[1] && shallow[1] > shallow[2]);
+    assert.ok(wash[0] > wash[1] && wash[1] > wash[2]);
     assert.ok(green[1] > green[0] && green[1] > green[2]);
     assert.ok(blue[2] > blue[1] && blue[1] > blue[0]);
     for (let c = 0; c < 3; c++) {
