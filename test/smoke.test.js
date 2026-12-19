@@ -73,6 +73,15 @@ test(
         .locator("#timing")
         .filter({ hasText: /\d+ FPS .*\d+\.\d ms/ })
         .waitFor();
+      const timing = await page.locator("#timing").evaluate((element) => ({
+        frames: Number(element.dataset.frames),
+        elapsed: Number(element.dataset.elapsed),
+        text: element.textContent,
+      }));
+      assert.ok(Number.isInteger(timing.frames) && timing.frames > 0);
+      assert.ok(timing.elapsed > 0);
+      const ms = timing.elapsed / timing.frames;
+      assert.equal(timing.text, `${Math.round(1000 / ms)} FPS · ${ms.toFixed(1)} ms`);
       assert.match(await page.locator("#adapter").innerText(), /\S/);
       assert.match(await page.locator("#tier").textContent(), /^(low|medium|high)$/);
 

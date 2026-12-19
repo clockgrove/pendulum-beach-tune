@@ -6,6 +6,8 @@ at golden hour. The sky, light, water and sand are generated on the GPU. The bea
 windblown sand to wet sand dotted with shells, pebbles and scanned boulders.
 [The brief](docs/BRIEF.md) describes the full scene we're building toward.
 
+![The default view on a real GPU, with golden light reflected in the rocky shallows](docs/frames/default/beach.png)
+
 Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or **S** or the
 on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower your eyes to
 the waterline. Press **C** again or tap **Stand** to get up.
@@ -56,6 +58,25 @@ node scripts/gpu-capture.mjs --out shots --ready 'window.beachReady' \
   '/index.html?t=12&seed=8&tier=high&hud=0@1920x1080' \
   '/index.html?t=12&seed=8&tier=high&hud=0@390x844'
 ```
+
+## Check frame timing
+
+Use the [GPU capture service](AGENTS.md) to measure the live default view after warm-up.
+
+```sh
+node scripts/check-performance.mjs OUTPUT_DIRECTORY
+```
+
+The overlay counts frames completed by the GPU. On high, the live renderer schedules
+a frame every 16 ms independently of the display refresh rate. A slower display can
+show fewer frames than the GPU completes.
+
+The check saves the desktop and phone overlays as `desktop.png` and `phone.png`, plus the
+1920 × 1080 still above as `beach.png`. Both tiers run on the same GPU. The desktop target is
+60 FPS at 1920 × 1080 on high. For the phone viewport at 390 × 844 on low, the check uses
+30 FPS (33.3 ms per frame) as a working target because the [look spec](docs/LOOK.md)
+doesn't specify a phone frame time. After warm-up, the check requires every complete
+overlay interval over at least five seconds to meet its tier's minimum FPS before rounding.
 
 ## Read the swash
 
