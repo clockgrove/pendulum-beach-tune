@@ -10,6 +10,15 @@ Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or
 on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower your eyes to
 the waterline. Press **C** again or tap **Stand** to get up.
 
+Tap or click anywhere to start the sound. Use **Sound** (the speaker icon on small screens) or
+press **M** to mute or turn it back on. With the controls hidden (`hud=0`), tap or click the
+beach again to toggle sound, or press **M**. Dragging still turns the camera. A paused view
+keeps playing the mix at that instant.
+
+Web Audio synthesizes the sound in the page. Breaking waves drive a low boom, moving shallow
+water hisses, and the retreating wash rattles the pebbles. The wind grows louder with speed
+and comes from upwind. Turn, walk or crouch to hear how the sounds shift around you.
+
 Open **Weather** to slide the sun from golden hour down to dusk, change cloud cover or
 adjust wind speed. This works in any view, even while paused. Tab to a control and use
 the arrow keys to adjust it. Press Escape to close the panel and resume looking around.
@@ -22,6 +31,7 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
+| `view=wash` | Start crouched 20 cm above the waterline, looking down through the wash at the sand. |
 | `view=swash` | Start crouched on the sand looking along the moving edge of the wash. |
 | `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
 | `view=shore` | Stand and look along the beach with the sand in the foreground. |

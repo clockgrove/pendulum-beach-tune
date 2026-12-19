@@ -76,6 +76,15 @@ test(
       assert.match(await page.locator("#adapter").innerText(), /\S/);
       assert.match(await page.locator("#tier").textContent(), /^(low|medium|high)$/);
 
+      for (const width of [320, 420, 360]) {
+        await page.setViewportSize({ width, height: 240 });
+        assert.ok(await page.getByText("Drag to look", { exact: true }).isVisible());
+        const bar = await page.locator("#controls").boundingBox();
+        assert.ok(bar.x >= 0 && bar.x + bar.width <= width, `controls overflow at ${width}px`);
+        const sound = await page.locator("#sound").boundingBox();
+        assert.ok(sound.width >= 44 && sound.height >= 44);
+      }
+
       const still = url + "?t=12&tier=medium&seed=";
       await page.goto(still + "8");
       const initial = await frame(page);

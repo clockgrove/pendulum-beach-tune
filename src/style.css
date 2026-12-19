@@ -202,6 +202,15 @@ button svg {
   display: none;
 }
 
+#sound svg {
+  display: block;
+}
+
+#sound[aria-pressed="false"] .on,
+#sound[aria-pressed="true"] .off {
+  display: none;
+}
+
 kbd {
   width: 22px;
   border: 1px solid rgb(255 255 255 / 48%);
@@ -268,9 +277,12 @@ button:focus-visible,
     gap: 5px;
     padding-inline: 6px;
   }
+  #sound span {
+    display: none;
+  }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 420px) {
   #look svg,
   #crouch svg {
     display: none;
@@ -290,5 +302,13 @@ button:focus-visible,
   #weather select {
     height: 36px;
     margin-block: 6px;
+  }
+}
+
+@media (max-width: 360px) {
+  #look span {
+    width: 3.5em;
+    white-space: normal;
+    text-align: center;
   }
 }
