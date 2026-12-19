@@ -1,3 +1,4 @@
+import { defaultDirection, defaultWind } from "./controls.js";
 import { contactSize, shoreGeometry, vertexFloats } from "./objects.js";
 import { sceneWGSL } from "./scene.js";
 
@@ -57,14 +58,19 @@ struct Frame {
   camera: vec4f,
   viewport: vec4f,
   settings: vec4f,
+  wind: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-const near = 0.02;
+const nearClip = 0.02;
 
 fn hdrColor(rgb: vec3f) -> vec4f {
   let luminance = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
   return vec4f(rgb, log2(max(luminance, 0.0001)));
+}
+
+fn cameraEye() -> vec3f {
+  return vec3f(frame.wind.z, frame.camera.zw);
 }
 
 fn cameraBasis() -> mat3x3f {
@@ -82,14 +88,14 @@ struct Surface {
 }
 
 @fragment fn trace(point: ScreenPoint) -> Surface {
-  let eye = vec3f(0, frame.camera.zw);
+  let eye = cameraEye();
   let basis = cameraBasis();
   let pixel = frame.settings.w;
   let p = (point.position.xy + frame.viewport.zw - 0.5 * frame.viewport.xy) * pixel;
   let ray = normalize(basis * vec3f(p.x, -p.y, 1));
   let distanceM = shoreDistance(eye, ray);
   let rgb = radiance(ray, eye, distanceM, frame.settings.x, frame.settings.y, frame.settings.z, pixel);
-  return Surface(hdrColor(rgb), 1.0 - near / (distanceM * dot(ray, basis[2])));
+  return Surface(hdrColor(rgb), 1.0 - nearClip / (distanceM * dot(ray, basis[2])));
 }
 
 struct MeshPoint {
@@ -102,14 +108,14 @@ struct MeshPoint {
 
 @vertex fn project(@location(0) world: vec3f, @location(1) normal: vec3f,
                    @location(2) color: vec3f, @location(3) kind: f32) -> MeshPoint {
-  let p = transpose(cameraBasis()) * (world - vec3f(0, frame.camera.zw));
+  let p = transpose(cameraBasis()) * (world - cameraEye());
   let jitter = frame.viewport.zw * vec2f(-1, 1);
   let xy = 2.0 * (p.xy / frame.settings.w + jitter * p.z) / frame.viewport.xy;
-  return MeshPoint(vec4f(xy, p.z - near, p.z), world, normal, color, kind);
+  return MeshPoint(vec4f(xy, p.z - nearClip, p.z), world, normal, color, kind);
 }
 
 @fragment fn material(point: MeshPoint) -> @location(0) vec4f {
-  let eye = vec3f(0, frame.camera.zw);
+  let eye = cameraEye();
   return hdrColor(objectColor(point.world, normalize(point.normal), point.color, point.kind,
                               eye, frame.settings.w, frame.settings.z));
 }
@@ -172,7 +178,7 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
 }
 `;
 
-export async function createRenderer(canvas, requestedTier) {
+export async function createRenderer(canvas, requestedTier, { skipSea = false } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("No WebGPU adapter available");
   const tier = Object.hasOwn(tiers, requestedTier) ? requestedTier : autoTier(adapter);
@@ -205,17 +211,17 @@ export async function createRenderer(canvas, requestedTier) {
       { shaderLocation: 3, format: "float32", offset: 36 },
     ],
   }];
-  function pipeline(module, entryPoint, target, depthStencil) {
+  function pipeline(module, entryPoint, target, { depthStencil, constants } = {}) {
     return device.createRenderPipelineAsync({
       label: entryPoint,
       layout: "auto",
       vertex: { module, entryPoint: "quad" },
-      fragment: { module, entryPoint, targets: [target] },
+      fragment: { module, entryPoint, targets: [target], constants },
       depthStencil,
     });
   }
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
-    pipeline(scene, "trace", { format: hdr }, depthStencil),
+    pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
     device.createRenderPipelineAsync({
       label: "objects",
       layout: "auto",
@@ -235,7 +241,7 @@ export async function createRenderer(canvas, requestedTier) {
     pipeline(effects, "display", { format }),
   ]);
   const uniform = device.createBuffer({
-    size: 48,
+    size: 64,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const sampler = device.createSampler({
@@ -349,10 +355,21 @@ export async function createRenderer(canvas, requestedTier) {
     previous = undefined;
   }
 
-  function render({ yaw, pitch, height, distance, time, seed }) {
+  function render({
+    yaw,
+    pitch,
+    height,
+    distance,
+    time,
+    seed,
+    offshore = 0,
+    fov = 0,
+    wind = defaultWind,
+    direction = defaultDirection,
+  }) {
     if (failure) throw failure;
     resize();
-    const pose = [yaw, pitch, height, distance, seed];
+    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;
       previous = pose;
@@ -360,8 +377,10 @@ export async function createRenderer(canvas, requestedTier) {
     const [dx, dy] = jitter[phase];
     const w = image.width,
       h = image.height;
-    // Keep at least 36 degrees across so the sun stays in the portrait frame.
-    const pixel = Math.max((2 * Math.tan(Math.PI / 6)) / h, (2 * Math.tan(Math.PI / 10)) / w);
+    // The shore view needs at least 36 degrees across to keep the sun in portrait.
+    const pixel = fov
+      ? (2 * Math.tan(fov / 2)) / h
+      : Math.max((2 * Math.tan(Math.PI / 6)) / h, (2 * Math.tan(Math.PI / 10)) / w);
     device.queue.writeBuffer(
       uniform,
       0,
@@ -378,6 +397,10 @@ export async function createRenderer(canvas, requestedTier) {
         seed,
         quality,
         pixel,
+        wind,
+        direction * (Math.PI / 180),
+        offshore,
+        fov,
       ]),
     );
 
@@ -427,5 +450,12 @@ export async function createRenderer(canvas, requestedTier) {
 
   const info = adapter.info;
   const name = info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(" ");
-  return { adapter: name || "WebGPU", tier, samples, render, done };
+  return {
+    adapter: name || "WebGPU",
+    isFallbackAdapter: info?.isFallbackAdapter,
+    tier,
+    samples,
+    render,
+    done,
+  };
 }

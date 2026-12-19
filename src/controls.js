@@ -1,7 +1,16 @@
+export const defaultWind = 6;
+export const defaultDirection = 250;
+
 export function viewOptions(search) {
   const query = new URLSearchParams(search);
+  function number(name, fallback) {
+    const value = Number(query.get(name)?.trim() || fallback);
+    return Number.isFinite(value) ? value : fallback;
+  }
   const seconds = Number(query.get("t"));
   const tier = query.get("tier");
+  const view = query.get("view");
+  const direction = number("direction", defaultDirection) % 360;
   let hash = 2166136261;
   for (const character of query.get("seed") ?? "8") {
     hash = Math.imul(hash ^ character.codePointAt(0), 16777619);
@@ -10,8 +19,11 @@ export function viewOptions(search) {
     time: query.has("t") && Number.isFinite(Math.fround(seconds)) ? seconds : null,
     seed: (hash >>> 8) / 2 ** 24,
     tier: ["low", "medium", "high"].includes(tier) ? tier : undefined,
-    view: query.get("view"),
+    view,
     hud: query.get("hud") !== "0",
+    sea: view === "sea",
+    wind: Math.max(0, Math.min(25, number("wind", defaultWind))),
+    direction: direction < 0 ? direction + 360 : direction,
   };
 }
 
@@ -19,12 +31,15 @@ const degree = Math.PI / 180;
 const standing = 1.65;
 
 export class Camera {
-  yaw = 7 * degree;
-  pitch = -6 * degree;
   height = standing;
   distance = 0;
 
   constructor(view) {
+    const sea = view === "sea" || view === true;
+    this.yaw = (sea ? 20 : 7) * degree;
+    this.pitch = (sea ? -4 : -6) * degree;
+    this.offshore = sea ? 6 : 0;
+    this.fov = sea ? 22 * degree : 0;
     if (view === "rock") {
       this.yaw = 22 * degree;
       this.distance = 0.85;

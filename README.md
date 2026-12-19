@@ -13,7 +13,8 @@ the waterline. Press **C** again or tap **Stand** to get up.
 ## Repeat a view
 
 Open [a paused view](https://clockgrove.github.io/pendulum-beach-tune/?t=12&seed=8&tier=high)
-or set the URL parameters yourself.
+or [watch the open sea](https://clockgrove.github.io/pendulum-beach-tune/?view=sea&wind=6&direction=250).
+Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
@@ -21,6 +22,9 @@ or set the URL parameters yourself.
 | `view=shore` | Stand and look along the beach with the sand in the foreground. |
 | `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
 | `seed=8` | Use the same procedural detail. Any string works. |
+| `view=sea` | Start 6 m offshore facing the sun with a 22° vertical field of view. Omit for the shore. |
+| `wind=6` | Set wind speed in m/s, clamped to 0–25. The default is 6. Swell remains at zero wind. |
+| `direction=250` | Set the direction the wind travels in degrees from along the shore (+Z) toward the sea (+X at 90°). The default is 250°. |
 | `tier=high` | Choose `low`, `medium` or `high`. By default the device determines the tier. |
 | `hud=0` | Hide telemetry and controls for a clean capture. |
 
