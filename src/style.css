@@ -200,13 +200,16 @@ button:focus-visible {
 }
 
 @media (max-width: 420px) {
-  #look span {
+  #look svg,
+  #crouch svg {
     display: none;
   }
 }
 
 @media (max-width: 360px) {
-  #crouch svg {
-    display: none;
+  #look span {
+    width: 3.5em;
+    white-space: normal;
+    text-align: center;
   }
 }
