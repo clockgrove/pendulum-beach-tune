@@ -174,6 +174,8 @@ override greenGain: f32;
 override blueGain: f32;
 override saturation: f32;
 override contrast: f32;
+override shadowRed: f32;
+override highlightBlue: f32;
 
 @fragment fn display(point: ScreenPoint) -> @location(0) vec4f {
   let last = i32(textureNumLevels(hdr)) - 1;
@@ -188,11 +190,21 @@ override contrast: f32;
   let gain = vec3f(redGain, greenGain, blueGain);
   let x = max((base + bloom) * exposure * gain, vec3f(0));
   var film = x * (x + 0.06) / (x * (x + 0.33) + 0.09);
+  var warm = 0.0;
+  if (highlightBlue != 1.0) {
+    warm = smoothstep(0.0, 0.18, film.r - film.b);
+  }
   if (saturation != 1.0 || contrast != 1.0) {
     let luminance = dot(film, vec3f(0.2126, 0.7152, 0.0722));
     let color = mix(vec3f(luminance), film, saturation);
     let middleGrey = 0.18;
     film = clamp(middleGrey * pow(max(color / middleGrey, vec3f(0)), vec3f(contrast)), vec3f(0), vec3f(1));
+  }
+  if (shadowRed != 1.0 || highlightBlue != 1.0) {
+    let luminance = dot(film, vec3f(0.2126, 0.7152, 0.0722));
+    film.r *= mix(shadowRed, 1.0, smoothstep(0.0, 0.18, luminance));
+    film.b *= mix(1.0, highlightBlue, warm * smoothstep(0.18, 1.0, luminance));
+    film = clamp(film, vec3f(0), vec3f(1));
   }
   let srgb = select(1.055 * pow(film, vec3f(1.0 / 2.4)) - 0.055,
                     12.92 * film, film <= vec3f(0.0031308));
@@ -243,7 +255,15 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
       depthStencil,
     });
   }
-  const { exposure = 0, balance = [1, 1, 1], saturation = 1, contrast = 1, azimuth } = photography;
+  const {
+    exposure = 0,
+    balance = [1, 1, 1],
+    saturation = 1,
+    contrast = 1,
+    shadowRed = 1,
+    highlightBlue = 1,
+    azimuth,
+  } = photography;
   const [redGain, greenGain, blueGain] = balance.map((gain) => gain * 2 ** exposure);
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
     pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
@@ -263,7 +283,9 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
     pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
-    pipeline(effects, "display", { format }, { constants: { redGain, greenGain, blueGain, saturation, contrast } }),
+    pipeline(effects, "display", { format }, {
+      constants: { redGain, greenGain, blueGain, saturation, contrast, shadowRed, highlightBlue },
+    }),
   ]);
   const uniform = device.createBuffer({
     size: 96,

@@ -24,7 +24,7 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
-    const { day, dusk, grey, restored, early, later, motion, overhead, wind, photos } = await page.evaluate(async () => {
+    const { day, dusk, grey, restored, early, later, motion, overhead, wind, photos, tones } = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
       const canvas = document.querySelector("canvas");
@@ -117,6 +117,35 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         }
         return [await compare(false), await compare(true)];
       }
+      async function splitToning() {
+        const adjusted = document.body.appendChild(canvas.cloneNode());
+        const toned = await createRenderer(adjusted, "low", {
+          photography: { shadowRed: 2, highlightBlue: 0.5 },
+        });
+        const view = { ...camera, seed, time: 12, frozen: true };
+        async function sample(target, source) {
+          target.render(view);
+          copy.drawImage(source, 0, 0);
+          await target.done();
+          return copy.getImageData(0, 0, 160, 90).data;
+        }
+        const before = await sample(renderer, canvas);
+        const after = await sample(toned, adjusted);
+        let shadows = 0;
+        let highlights = 0;
+        let unchanged = true;
+        for (let i = 0; i < before.length; i += 4) {
+          const red = before[i];
+          const green = before[i + 1];
+          const blue = before[i + 2];
+          if (Math.max(red, green, blue) < 100 && after[i] > red + 10) shadows++;
+          if (green > 150 && red > blue + 20 && after[i + 2] < blue - 10) highlights++;
+          if (green !== after[i + 1]) unchanged = false;
+          if (Math.min(red, green, blue) > 130 && red !== after[i]) unchanged = false;
+          if ((blue > red || Math.max(red, green, blue) < 100) && blue !== after[i + 2]) unchanged = false;
+        }
+        return { shadows, highlights, unchanged };
+      }
       async function windResponse() {
         // Keep the breaking waves, whitecaps and camera identical in the control.
         const baseline = document.body.appendChild(canvas.cloneNode());
@@ -167,6 +196,7 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         overhead: await overhead(),
         wind: await windResponse(),
         photos: await photographs(),
+        tones: await splitToning(),
       };
     });
 
@@ -178,6 +208,9 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         assert.ok(adjusted[region][2] > blue + 10, region + " gains one stop of blue");
       }
     }
+    assert.ok(tones.shadows > 100, "split toning lifts red in shadows");
+    assert.ok(tones.highlights > 100, "split toning reduces blue in warm highlights");
+    assert.ok(tones.unchanged, "green, bright reds and cool or dark blues stay unchanged");
     assert.ok(overhead.bright > 500, "clouds brighten the downward view above clear water");
     assert.ok(overhead.dark > 3000, "darker sea remains visible between the clouds");
     assert.ok(overhead.moved > 100, "moving clouds reveal the sea below");
