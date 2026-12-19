@@ -1,3 +1,4 @@
+import { contactScale } from "./objects.js";
 import { bedWGSL } from "./shore.js";
 
 export const sceneWGSL = /* wgsl */ `
@@ -101,7 +102,54 @@ fn fresnel(cosine: f32) -> f32 {
   return 0.5 * (rs * rs + rp * rp);
 }
 
-fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32) -> vec3f {
+@group(0) @binding(1) var shadows: texture_depth_2d;
+@group(0) @binding(2) var compare: sampler_comparison;
+@group(0) @binding(3) var contacts: texture_2d<f32>;
+@group(0) @binding(4) var linear: sampler;
+
+fn lightSpace(p: vec3f) -> vec3f {
+  let right = normalize(vec3f(sun.z, 0, -sun.x));
+  let up = cross(sun, right);
+  return vec3f(dot(p, right) / 16.0, (dot(p, up) + 0.5) / 4.0, (50.0 - dot(p, sun)) / 84.0);
+}
+
+@vertex fn shadowVertex(@location(0) p: vec3f) -> @builtin(position) vec4f {
+  return vec4f(lightSpace(p), 1);
+}
+
+fn visibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
+  let size = vec2f(textureDimensions(shadows));
+  let q = lightSpace(p + normal * (9.0 / size.y));
+  let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
+  if (any(abs(q.xy) >= vec2f(0.99)) || q.z >= 1.0 || q.z <= 0.0) { return 1.0; }
+
+  // Estimate blocker distance across the solar disc, then filter over its projected radius.
+  let scale = 1.0 / vec2f(32.0, 8.0);
+  var gap = 0.0;
+  var hits = 0.0;
+  for (var i = 0; i < 5; i++) {
+    let delta = vec2f(f32(i % 2 * 2 - 1), f32(i / 2 * 2 - 1));
+    let offset = select(delta * 0.022, vec2f(0), i == 4);
+    let blocker = textureLoad(shadows, vec2i((uv + offset * scale) * size), 0);
+    if (blocker < q.z) {
+      gap += 84.0 * (q.z - blocker);
+      hits += 1.0;
+    }
+  }
+  if (hits == 0.0) { return 1.0; }
+  let penumbra = min(0.081, 0.006 * gap / hits);
+  let count = 5 + 4 * i32(quality);
+  var samplePoint = vec2f(0.86, 0.51);
+  var light = 0.0;
+  for (var i = 0; i < count; i++) {
+    let offset = samplePoint * sqrt((f32(i) + 0.25) / f32(count)) * penumbra;
+    light += textureSampleCompareLevel(shadows, compare, uv + offset * scale, q.z);
+    samplePoint = mat2x2f(-0.737, 0.675, -0.675, -0.737) * samplePoint;
+  }
+  return light / f32(count);
+}
+
+fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32) -> vec3f {
   let reflected = reflect(ray, normal);
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.04, 0.09, reflected.y);
@@ -115,7 +163,7 @@ fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32) -> vec3f 
   let alignment = exp(-dot(slope, slope) / variance);
   let specular = alignment * 0.012 / (variance * (0.18 + viewCos));
   let glitter = 22.0 * specular / (22.0 + specular);
-  return visible * (environment * fresnel(viewCos + roughness) + sunlight * glitter);
+  return visible * (environment * fresnel(viewCos + roughness) + sunlight * glitter * light);
 }
 
 ${bedWGSL}
@@ -145,7 +193,7 @@ fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
   return mix(t, plane, smoothstep(32.0, 60.0, plane));
 }
 
-fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32) -> vec3f {
+fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
   let dry = 1.0 - wet;
   let wind = field(p * vec2f(0.66, 0.41), footprint * 0.5);
   let drift = field(p * 1.9, footprint * 1.9);
@@ -173,12 +221,12 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, 
              + 0.03 * small.yz + 0.093 * grains;
   let slopes = -bed(hit).yz + (0.09 + 0.91 * dry) * relief;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
-  let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * sunlight * max(dot(n, sun), 0.0);
+  let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
   let albedo = mix(vec3f(0.42, 0.315, 0.195), vec3f(0.105, 0.069, 0.046), wet);
   let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.78 * grit;
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0) {
-    color += wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality);
+    color += wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
   }
   return color;
 }
@@ -193,7 +241,7 @@ fn swell(p: vec2f, ray: vec3f, width: f32, k: vec2f, time: f32) -> vec2f {
   return band * (cos(phase) + 0.16 * cos(2.0 * phase)) * k / frequency;
 }
 
-fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, pixel: f32, quality: f32) -> vec3f {
+fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, pixel: f32, quality: f32, light: f32) -> vec3f {
   let current = vec2f(0.12, 0.044) * time;
   let swellGroup = field(p * vec2f(0.12, 0.19) + current, footprint * 0.17);
   let drift = field(p * vec2f(0.38, 0.68) + current, footprint * 0.56);
@@ -227,14 +275,13 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, p
   let water = vec3f(0.009, 0.026, 0.035) * (1.0 + 1.6 * n.z);
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
   let body = mix(bottom, water, depth);
-  let reflected = reflection(ray, n, roughness, quality);
+  let reflected = reflection(ray, n, roughness, quality, light);
   let brokenLight = 1.0 + depth * (0.52 * fine.x + 0.33 * coarse.x);
-  return body + reflected * brokenLight * mix(0.94, 0.41, depth);
+  return body * mix(0.52, 1.0, light) + reflected * brokenLight * mix(0.94, 0.41, depth);
 }
 
-fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
+fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
   let offset = seed * vec2f(31.7, 73.1);
-  let distanceM = shoreDistance(eye, ray);
   if (distanceM >= 1e9) { return sky(ray, quality, pixel, offset); }
 
   let incidence = eye.y / distanceM;
@@ -250,14 +297,17 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   let edge = hit.x - tide - 0.29 * coast - 0.081 * lace;
   let aa = max(0.002, width * (1.0 + abs(ray.x) / max(incidence, 0.001)));
   let cover = smoothstep(-aa, aa, edge);
+  let light = visibility(eye + ray * distanceM, vec3f(0, 1, 0), quality);
+  let uv = 0.5 + (hit - vec2f(0, 8)) * ${contactScale}.0 / vec2f(textureDimensions(contacts));
+  let contact = textureSampleLevel(contacts, linear, uv, 0).r;
   var color = vec3f(0);
   if (cover < 1.0) {
     let strand = hit.x - 0.84 * bend - 0.41 * wash + 0.21 * coast + 0.035 * lace;
     let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
-    color = sand(ray, hit, p, wet, width, footprint, quality);
+    color = sand(ray, hit, p, wet, width, footprint, quality, light);
   }
   if (cover > 0.0) {
-    color = mix(color, sea(ray, p, time, edge, width, footprint, pixel, quality), cover);
+    color = mix(color, sea(ray, p, time, edge, width, footprint, pixel, quality, light), cover);
   }
   if (abs(edge) < 0.65) {
     let bubbles = field(p * 118.0, width * 118.0).x;
@@ -266,8 +316,12 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
               * (1.0 - smoothstep(0.04, 0.65, edge));
     let fringe = smoothstep(-0.28, 0.19, lace + coast + 0.34 * wash);
     let foam = clamp((rim * (0.22 + fringe) + rafts) * (0.69 + bubbles), 0.0, 1.0);
-    color = mix(color, vec3f(0.51, 0.38, 0.26), foam);
+    color = mix(color, vec3f(0.51, 0.38, 0.26) * mix(0.48, 1.0, light), foam);
   }
+  return aerial(color * (1.0 - 0.92 * contact), ray, distanceM, hit, quality);
+}
+
+fn aerial(color: vec3f, ray: vec3f, distanceM: f32, hit: vec2f, quality: f32) -> vec3f {
   let spread = 0.13 * max(0.0, distanceM - 12.0);
   let land = 1.0 - smoothstep(-1.5 - spread, spread, hit.x);
   let mist = 1.0 - exp(-distanceM * mix(0.0035, 0.021, land));
@@ -278,5 +332,47 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
     haze = mix(haze, atmosphere(horizon, 10 + 3 * i32(quality)), land * smoothstep(32.0, 180.0, distanceM));
   }
   return mix(color, haze, mist);
+}
+
+fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pixel: f32, quality: f32) -> vec3f {
+  let distanceM = distance(p, eye);
+  let ray = (p - eye) / distanceM;
+  let width = pixel * distanceM / max(0.23, abs(dot(ray, normal)));
+  let q = vec2f(p.x - 0.65 * p.z, p.y + 0.39 * p.z);
+  let seam = field(q * 6.3, width * 6.3);
+  let cracks = field((p.zy - 0.57 * p.x) * 28.0, width * 28.0);
+  let chip = field(q * 82.0, width * 82.0);
+  let grit = field((p.xz + 0.78 * p.y) * 236.0, width * 236.0);
+  let grain = field(q * 594.0, width * 594.0);
+  let flecks = chip.x + grit.x + grain.x;
+  let slope = vec3f(chip.y + grit.y, cracks.z + grain.z + chip.z, grit.z + cracks.y - grain.y);
+  let n = normalize(normal + slope * select(0.095, 0.19, kind < 0.5));
+  let tide = p.y + 0.082 * seam.x + 0.04 * cracks.x + 0.017 * chip.x;
+  let exposure = smoothstep(-2.4, -0.2, p.x);
+  var wet = exposure * (1.0 - smoothstep(0.12, 0.25, tide));
+  var albedo = color * color;
+  if (kind < 0.5) {
+    // Long hanging weed, broken into fine filaments along the edge of each patch.
+    let strand = field(q * vec2f(175, 24) + 1.8 * cracks.x, width * 147.0);
+    let growth = seam.x + 0.69 * cracks.x + 0.46 * strand.x + 0.31 * chip.x;
+    let weed = exposure * smoothstep(-0.06, 0.15, growth) * (1.0 - smoothstep(0.072, 0.205, tide));
+    let stone = max(vec3f(0.027), 1.68 * albedo + vec3f(0.067, 0.056, 0.049) + seam.x * 0.11);
+    albedo = mix(stone, vec3f(0.058, 0.071, 0.016) * (1.0 + 1.25 * strand.x), weed);
+    albedo *= 1.0 - 0.6 * wet;
+    wet = max(wet, weed);
+  } else if (kind < 2.5) {
+    wet = 0.67 * smoothstep(-1.36, -0.3, p.x);
+  }
+  let texture = max(0.17, 1.0 + 0.59 * cracks.x + 0.84 * flecks);
+  let light = visibility(p, normal, quality);
+  let skyLight = vec3f(0.245, 0.274, 0.335) * (0.63 + 0.37 * n.y);
+  let direct = 3.4 * sunlight * light * max(0.0, dot(n, sun));
+  let aboveBed = p.y - max(0.0, bed(p.xz).x);
+  let occlusion = mix(0.37, 1.0, smoothstep(0.0, select(0.012, 0.087, kind < 0.5), aboveBed));
+  var result = albedo * texture * (skyLight + direct);
+  if (wet > 0.0) {
+    result += wet * reflection(ray, n, 0.092 + 0.081 * (1.0 - wet), quality, light);
+  }
+  return aerial(result * occlusion, ray, distanceM, p.xz, quality);
 }
 `;
