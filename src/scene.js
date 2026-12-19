@@ -218,17 +218,20 @@ fn localWeight(uv: vec2f) -> f32 {
 }
 
 fn waterLevel(p: vec2f) -> f32 {
-  let uv = gridUV(p);
-  let depth = textureGather(0, flow, linear, uv);
-  let ground = textureGather(0, terrain, linear, uv);
+  // Gather at the centre of the four texels. Hardware rounding near a
+  // texel boundary otherwise selects a different cell from fract().
+  let cell = (p - grid.xy) / grid.z;
+  let centre = (floor(cell) + 1.0) / vec2f(textureDimensions(flow));
+  let depth = textureGather(0, flow, linear, centre);
+  let ground = textureGather(0, terrain, linear, centre);
   // Exclude emerged boulders before interpolation. Their visible surface
   // comes from the scanned mesh, including films draining down steep sides.
   let sandHeight = bed(p).x;
   let wet = smoothstep(vec4f(0.001), vec4f(0.014), depth);
   let level = mix(vec4f(sandHeight), ground, wet) + depth;
-  let f = fract((p - grid.xy) / grid.z);
+  let f = fract(cell);
   let row = mix(level.wx, level.zy, f.x);
-  return mix(max(0.0, sandHeight), mix(row.x, row.y, f.y), localWeight(uv));
+  return mix(max(0.0, sandHeight), mix(row.x, row.y, f.y), localWeight(gridUV(p)));
 }
 
 fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
@@ -511,9 +514,16 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);
   let ripple = carried(p * 14.0 + 0.6 * rolls.x, velocity * 14.0, time, size * 14.0);
   let grain = carried(p * 51.0 + ripple.x, velocity * 51.0, time, size * 51.0);
-  let rough = smoothstep(0.0, 0.08, depth) * (0.42 + 0.58 * smoothstep(0.0, 1.5, speed));
-  let slope = slopes + (0.012 + 0.15 * rough + 0.14 * water.w)
-                     * (rolls.yz + 0.57 * ripple.yz + 0.33 * grain.yz);
+  let rough = smoothstep(0.001, 0.045, depth) * (0.42 + 0.58 * smoothstep(0.0, 1.5, speed));
+  let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
+  let fine = carried(turn * p * 117.0 + grain.x, turn * velocity * 117.0, time, size * 117.0);
+  let capillary = waves(turn * p + 0.007 * vec2f(ripple.x, rolls.x), time, size,
+                        vec4f(125, 192, 258, 375), vec4f(-2.6, 2.94, -1.97, 2.2),
+                        vec4f(0.00017, 0.0001, 0.00007, 0.000035));
+  let relief = transpose(turn) * (gradientAt(capillary, capillary.phase) + 0.033 * fine.yz);
+  let slope = slopes + (0.021 + 0.12 * rough + 0.12 * water.w)
+                     * (rolls.yz + 0.8 * ripple.yz + 0.61 * grain.yz)
+                     + relief * smoothstep(0.001, 0.012, depth) * (0.51 + 0.85 * speed / (1.0 + speed));
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
   let under = refract(ray, normal, 1.0 / 1.333);
   let path = depth / max(0.35, -under.y);
@@ -527,17 +537,27 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let transmittance = exp(-path * vec3f(6.5, 3.6, 2.9));
   let body = mix(vec3f(0.005, 0.025, 0.028), bottomLight, transmittance);
   let specular = reflection(ray, normal, 0.021 + 0.046 * rough, quality, light);
-  let clear = body * (1.0 - fresnel(-dot(normal, ray))) + specular;
+  // A facet facing away from the sky reflects neighbouring water.
+  let skyView = smoothstep(-0.04, 0.09, reflect(ray, normal).y);
+  let clear = body * (1.0 - skyView * fresnel(-dot(normal, ray))) + specular;
 
   let rim = (1.0 - smoothstep(0.009, 0.022 + aa, abs(edge - 0.017))) * 0.03 / (0.03 + aa);
-  let bubbles = field(p * 217.0 + 1.7 * grain.x, size * 217.0).x;
-  let holes = abs(ripple.x + 0.39 * grain.x + 0.17 * bubbles);
-  let lace = 1.0 - smoothstep(0.036, 0.13, holes);
-  let fringe = (1.0 - smoothstep(0.025, 0.17, edge)) * (0.55 + rolls.x);
+  let bubbles = field(p * 347.0 + 1.7 * grain.x, size * 347.0).x;
+  let fizz = field(turn * p * 853.0 + fine.x, size * 853.0).x;
+  let holes = abs(ripple.x + 0.39 * grain.x + 0.19 * fine.x + 0.12 * bubbles);
+  let lace = 1.0 - smoothstep(0.025, 0.053 + 1.8 * size, holes);
+  let fringe = (1.0 - smoothstep(0.025, 0.19, edge)) * (0.64 + rolls.x);
   let breaker = smoothstep(0.045, 0.8, water.w + (0.38 * rolls.x + 0.29 * grain.x) * sqrt(water.w));
-  let foam = clamp(max(rim, breaker) + lace * (fringe + 0.66 * sqrt(breaker)), 0.0, 1.0);
+  // On the return flow, thin remnants separate into stranded clusters.
+  let uprush = smoothstep(-0.08, 0.24, -velocity.x);
+  let supply = max(uprush, smoothstep(0.002, 0.011, depth));
+  let density = max(rim, breaker) + fringe * 0.47;
+  let gaps = smoothstep(0.1, 0.2, holes + 0.18 * froth.x - 0.13 * density);
+  let clusters = density * (1.0 - gaps) * mix(0.09, 0.9, supply);
+  let threads = lace * (fringe + 0.79 * sqrt(breaker)) * mix(0.42, 1.0, supply);
+  let foam = clamp(clusters + threads + 0.24 * rim * uprush, 0.0, 1.0);
   let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
-            * (0.92 + 0.36 * rolls.x + 0.48 * grain.x + 0.59 * bubbles);
+            * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
   return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, foam), cover);
 }
 
