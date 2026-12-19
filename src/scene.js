@@ -924,9 +924,16 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let coverage = max(lace * smoothstep(0.05, 0.33, density), front);
   let aeration = max(front, smoothstep(0.22, 0.78, supply));
   let diffuse = ambient(vec3f(0.18, 0.21, 0.26)) * mix(vec3f(1), vec3f(1.62, 1.8, 3.55), aeration);
-  let white = (diffuse + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
+  // Looking into a low sun, raised foam hides the beam on its near side.
+  // The exposed film still reflects the amber sky above the crest.
+  let lowSun = smoothstep(0.0, 0.035, sun.y) * (1.0 - smoothstep(0.058, 0.087, sun.y));
+  let backlight = select(lowSun, 0.0, overcast()) * smoothstep(0.84, 0.96, dot(ray, sun));
+  let reflected = clear - vec3f(0, 0.04, 0.52) * backlight * max(clear - body, vec3f(0));
+  let incident = diffuse + sunlight * light * (0.34 + max(0.0, dot(normal, sun)));
+  let fill = vec3f(0.045, 0.04, 0.035) + sunlight * light * 0.027;
+  let white = mix(incident, fill, backlight)
             * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
-  return mix(sandColor, mix(clear, white, coverage), cover);
+  return mix(sandColor, mix(reflected, white, coverage), cover);
 }
 
 fn cliffColor(p: vec3f, width: f32, quality: f32, index: i32) -> vec3f {
