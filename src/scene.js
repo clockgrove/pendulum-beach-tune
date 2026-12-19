@@ -371,25 +371,32 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> ShoreHit {
     var lo = start;
     var growth = 0.0;
     if (i < 0) { growth = pow(1.0 + (end - start) / 26.0, 1.0 / f32(steps)) - 1.0; }
-    for (var j = 1; j <= steps; j++) {
-      var hi = mix(start, end, f32(j) / f32(steps));
-      if (i < 0) {
-        if (ray.y > 0.0 && eye.y + lo * ray.y > 190.0) { break; }
-        if (j < steps) { hi = min(end, lo + (26.0 + lo - start) * growth); }
-      }
-      let p = eye + hi * ray;
-      if (p.y + 0.001 < relief(p.xz, hi * pixel, i)) {
-        for (var k = 0; k < 7; k++) {
-          let t = (lo + hi) * 0.5;
-          let q = eye + t * ray;
-          if (q.y + 0.001 < relief(q.xz, t * pixel, i)) { hi = t; } else { lo = t; }
+    var hi = end;
+    var refining = false;
+    var last = steps;
+    for (var j = 1; j <= last; j++) {
+      var t = (lo + hi) * 0.5;
+      if (!refining) {
+        t = mix(start, end, f32(j) / f32(steps));
+        if (i < 0) {
+          if (ray.y > 0.0 && eye.y + lo * ray.y > 190.0) { break; }
+          if (j < steps) { t = min(end, lo + (26.0 + lo - start) * growth); }
         }
-        nearest = ShoreHit(hi, i);
-        break;
       }
-      if (hi >= end) { break; }
-      lo = hi;
+      let p = eye + t * ray;
+      if (p.y + 0.001 < relief(p.xz, t * pixel, i)) {
+        hi = t;
+        if (!refining) {
+          // Bisect the first crossing seven times using the same relief sample site.
+          refining = true;
+          last = j + 7;
+        }
+      } else {
+        if (!refining && t >= end) { break; }
+        lo = t;
+      }
     }
+    if (refining) { nearest = ShoreHit(hi, i); }
   }
   return nearest;
 }
@@ -901,8 +908,12 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
 
 fn cliffColor(p: vec3f, width: f32, quality: f32, index: i32) -> vec3f {
   let step = vec2f(max(0.06, width), 0);
-  let slope = vec2f(relief(p.xz - step, width, index) - relief(p.xz + step, width, index),
-                    relief(p.xz - step.yx, width, index) - relief(p.xz + step.yx, width, index));
+  let offsets = array<vec2f, 4>(-step, step, -step.yx, step.yx);
+  var heights: vec4f;
+  for (var i = 0; i < 4; i++) {
+    heights[i] = relief(p.xz + offsets[i], width, index);
+  }
+  let slope = heights.xz - heights.yw;
   let n = normalize(vec3f(slope.x, 2.0 * step.x, slope.y));
   let strata = mineral(p * vec3f(0.155, 0.54, 0.19), width * 0.54);
   let seam = mineral(p * 0.67 + strata.x, width * 0.67);
@@ -924,10 +935,16 @@ fn radiance(ray: vec3f, eye: vec3f, shore: ShoreHit, time: f32, seed: f32, quali
   let distanceM = shore.distanceM;
   if (distanceM >= 1e9) { return sky(eye, ray, quality, pixel, offset); }
 
-  let surface = eye + ray * distanceM;
-  if (shore.landform != beachSurface) {
-    return aerial(cliffColor(surface, distanceM * pixel, quality, shore.landform), ray, distanceM, eye, quality);
+  var color: vec3f;
+  if (shore.landform == beachSurface) {
+    color = beachColor(ray, eye, distanceM, time, offset, quality, pixel);
+  } else {
+    color = cliffColor(eye + ray * distanceM, distanceM * pixel, quality, shore.landform);
   }
+  return aerial(color, ray, distanceM, eye, quality);
+}
+
+fn beachColor(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, offset: vec2f, quality: f32, pixel: f32) -> vec3f {
   let incidence = eye.y / distanceM;
   let hit = eye.xz + ray.xz * min(distanceM, 2000.0);
   let p = hit + offset;
@@ -942,7 +959,7 @@ fn radiance(ray: vec3f, eye: vec3f, shore: ShoreHit, time: f32, seed: f32, quali
   var local = vec3f(0);
   if (weight > 0.0) {
     local = sheet(ray, hit, p, time, width, footprint, quality, light, contact);
-    if (weight == 1.0) { return aerial(local, ray, distanceM, eye, quality); }
+    if (weight == 1.0) { return local; }
   }
 
   let bend = field(p * vec2f(0.064, 0.18) + vec2f(0.0, time * 0.062), footprint * 0.18).x;
@@ -983,7 +1000,7 @@ fn radiance(ray: vec3f, eye: vec3f, shore: ShoreHit, time: f32, seed: f32, quali
     let foam = clamp((rim * (0.22 + fringe) + rafts) * (0.69 + bubbles), 0.0, 1.0);
     color = mix(color, ambient(vec3f(0.245, 0.182, 0.125)) + light * vec3f(0.265, 0.198, 0.135), foam);
   }
-  return aerial(mix(color * (1.0 - 0.92 * contact), local, weight), ray, distanceM, eye, quality);
+  return mix(color * (1.0 - 0.92 * contact), local, weight);
 }
 
 fn aerial(color: vec3f, ray: vec3f, distanceM: f32, eye: vec3f, quality: f32) -> vec3f {
