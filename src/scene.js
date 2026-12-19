@@ -888,7 +888,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let focused = causticLight(p + trace.xy, depth, velocity, time, span, min(light, lit));
   let sandColor = sand(ray, bottom, p + trace.xy, wet, cover, width, span, quality, focused)
                 * (1.0 - 0.92 * contact);
-  let body = waterBody(sandColor, trace.z);
+  let body = waterBody(sandColor, trace.z) * vec3f(0.96, 0.91, 0.83);
   let clear = waterSurfaceAt(vec3f(hit.x, 0, hit.y), ray, normal, 0.021 + 0.046 * rough, quality, light, body);
 
   let rim = (1.0 - smoothstep(0.009, 0.022 + aa, abs(edge - 0.017))) * 0.03 / (0.03 + aa);
@@ -911,8 +911,11 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
     lace = mix(walls * (1.0 - pores), lace, smoothstep(0.004, 0.015, size));
   }
   let uprush = smoothstep(-0.08, 0.24, -velocity.x);
-  let coverage = max(lace * smoothstep(0.05, 0.33, density), rim * uprush);
-  let white = (ambient(vec3f(0.18, 0.21, 0.26)) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
+  let front = rim * uprush;
+  let coverage = max(lace * smoothstep(0.05, 0.33, density), front);
+  let aeration = max(front, smoothstep(0.22, 0.78, supply));
+  let diffuse = ambient(vec3f(0.18, 0.21, 0.26)) * mix(vec3f(1), vec3f(1.62, 1.8, 3.55), aeration);
+  let white = (diffuse + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
             * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
   return mix(sandColor, mix(clear, white, coverage), cover);
 }
@@ -1077,18 +1080,20 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
     // Long hanging weed, broken into fine filaments along the edge of each patch.
     let strand = mineral(p * vec3f(154, 22, 154) + 1.4 * cracks.x, width * 147.0);
     let growth = seam.x + 0.69 * cracks.x + 0.46 * strand.x + 0.31 * chip.x;
-    let weed = exposure * smoothstep(-0.06, 0.15, growth) * (1.0 - smoothstep(0.072, 0.205, tide));
+    let weed = exposure * smoothstep(-0.06, 0.15, growth) * (1.0 - smoothstep(0.11, 0.24, tide));
+    let splash = exposure * (1.0 - smoothstep(0.31, 0.52, tide));
+    wet = max(splash, damp * localWeight(uv));
     let stone = max(vec3f(0.027), 1.68 * albedo + vec3f(0.067, 0.056, 0.049) + seam.x * 0.11);
-    albedo = mix(stone, vec3f(0.058, 0.071, 0.016) * (1.0 + 1.25 * strand.x), weed);
-    wet = mix(wet, damp, localWeight(uv));
+    let ochre = vec3f(0.084, 0.034, 0.009) * (1.0 + 1.25 * strand.x);
+    albedo = mix(stone * (1.0 - 0.91 * wet), ochre, weed);
     let current = smoothstep(0.06, 0.65, length(water.yz));
     let channels = smoothstep(-0.25, 0.18, strand.x + 0.7 * cracks.x);
     runoff = wet * localWeight(uv) * smoothstep(0.0005, 0.006, water.x)
            * (0.24 + 0.76 * current) * channels;
-    albedo *= 1.0 - 0.67 * wet;
-    wet = max(wet, weed);
   } else if (kind < 2.5) {
     wet = 0.67 * mix(smoothstep(-1.36, -0.3, p.x), damp, localWeight(uv));
+  } else {
+    albedo = mix(albedo, vec3f(0.88, 0.82, 0.74), 0.52 * smoothstep(0.13, 0.58, color.r));
   }
   let texture = max(0.17, 1.0 + 0.52 * cracks.x + 1.02 * flecks);
   let light = visibility(p, normal, quality);
