@@ -4,6 +4,7 @@ const linear = Array.from({ length: 256 }, (_, byte) => {
 });
 
 function luminance(data, i) {
+  if (data[i + 3] !== 255) throw new Error("Expected an opaque sample");
   return 0.2126 * linear[data[i]] + 0.7152 * linear[data[i + 1]] + 0.0722 * linear[data[i + 2]];
 }
 
@@ -72,9 +73,6 @@ export function measure(image, view) {
   const { data, width, height } = image;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0 ||
       data.length !== width * height * 4) throw new Error("Expected an RGBA image");
-  for (let i = 3; i < data.length; i += 4) {
-    if (data[i] !== 255) throw new Error("Expected an opaque frame");
-  }
   const means = new Map();
   for (const [name, region] of Object.entries(view.regions)) means.set(name, regionMean(image, region.box));
   return {

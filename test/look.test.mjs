@@ -71,6 +71,19 @@ test("missing runs, an isolated run, zero denominator and empty boxes fail even 
   assert.equal(compare(frame(1, [255]), bands)[0].actual, null);
 });
 
+test("only pixels in region boxes and feature scans must be opaque", () => {
+  const image = frame(4, [0, 128, 255, 0, 0, 255, 255, 0]);
+  const view = { regions: { patch: { box: [0.25, 0, 0.5, 0.5] } }, ratios: [], features: [edge] };
+  image.data[3] = 0;
+  image.data[7 * 4 + 3] = 128;
+  assert.deepEqual(measure(image, view), { regions: { patch: [128, 128, 128] }, ratios: [], features: [0.5] });
+  image.data[1 * 4 + 3] = 128;
+  assert.throws(() => measure(image, view), /opaque/);
+  image.data[1 * 4 + 3] = 255;
+  image.data[5 * 4 + 3] = 0;
+  assert.throws(() => measure(image, view), /opaque/);
+});
+
 test("rejects transparency, invalid coordinates and unknown ratio regions", () => {
   const image = frame(2, [0, 255]);
   assert.throws(() => measure(image, { ...bands, features: [{ ...edge, at: 1 }] }), /Invalid feature/);
