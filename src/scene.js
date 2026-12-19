@@ -608,7 +608,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let cover = smoothstep(-aa, aa, edge) * smoothstep(0.0002, 0.0018, depth);
   let wet = max(cover, ground.y);
   if (cover == 0.0) {
-    return sand(ray, hit, p, wet, 0.0, true, width, footprint, quality, light) * (1.0 - 0.92 * contact);
+    return sand(ray, hit, p, wet, 0.0, width, footprint, quality, light) * (1.0 - 0.92 * contact);
   }
 
   let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);
