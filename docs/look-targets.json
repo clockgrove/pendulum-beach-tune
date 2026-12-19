@@ -118,16 +118,16 @@
   },
   "lit-swell": {
     "regions": {
-      "backlit crest": { "box": [0.425, 0.562, 0.447, 0.57], "rgb": [147.54, 100.02, 82.83], "tolerance": 12 },
-      "trough": { "box": [0.425, 0.58, 0.447, 0.592], "rgb": [64.74, 46.42, 42.61], "tolerance": 12 },
+      "backlit crest": { "box": [0.547, 0.259, 0.563, 0.264], "rgb": [228.14, 154.6, 110.71], "tolerance": 12 },
+      "trough": { "box": [0.547, 0.29, 0.563, 0.296], "rgb": [195.51, 123.45, 95.7], "tolerance": 12 },
       "horizon glow": { "box": [0.38, 0.189, 0.475, 0.214], "rgb": [253.43, 251.02, 236.54], "tolerance": 12 }
     },
     "ratios": [
-      { "between": ["backlit crest", "trough"], "value": 5.0689, "tolerance": 1.01378 },
-      { "between": ["backlit crest", "horizon glow"], "value": 0.1732, "tolerance": 0.03464 }
+      { "between": ["backlit crest", "trough"], "value": 1.5352, "tolerance": 0.30704 },
+      { "between": ["backlit crest", "horizon glow"], "value": 0.4318, "tolerance": 0.08636 }
     ],
     "features": [
-      { "name": "swell crests", "metric": "spacing", "axis": "y", "at": 0.434, "from": 0.5, "to": 0.797, "threshold": 0.104, "polarity": "bright", "minRun": 0.009, "value": 0.103044, "tolerance": 0.025761 }
+      { "name": "swell crests", "metric": "spacing", "axis": "y", "at": 0.735, "from": 0.235, "to": 0.37, "threshold": 0.33, "polarity": "bright", "minRun": 0.002, "value": 0.111241, "tolerance": 0.02781025 }
     ]
   },
   "open-sea-glitter": {

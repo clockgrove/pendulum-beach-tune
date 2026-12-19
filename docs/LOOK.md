@@ -6,7 +6,7 @@ Even a small shift can move a sample from foam to sand. Check the named patches 
 before interpreting a mismatch.
 
 From the repository root, install the locked dependencies once with `npm ci`. Give the command the photo's
-filename without its extension and a matching opaque sRGB PNG, for example
+filename without its extension and a matching sRGB PNG, for example
 
 ```sh
 node scripts/measure-look.mjs swash-foam frame.png
@@ -14,6 +14,8 @@ node scripts/measure-look.mjs swash-foam frame.png
 
 Each line is JSON with the target's `name`, fixed `target`, measured `actual`, absolute `tolerance` and
 `pass`. Exit status 0 means all targets passed, 1 means a mismatch and 2 means invalid input or a command error.
+Pixels inside the selected view's boxes and scan lines must be opaque. An alpha value below 255 there
+gives status 2. Transparency elsewhere has no effect.
 A passing frame still needs a full-size visual review. These samples cannot judge motion or detail elsewhere.
 
 ## View index
@@ -35,7 +37,7 @@ W and H stand for the full image width and height. A feature size is the visible
 | [rock-life](../reference/rock-life.jpg) | barnacles (165.46, 159.16, 153.12)<br>seaweed (69.32, 58.24, 50.17) | 5.9643 | barnacle patch width 0.039301 H |
 | [shells-pebbles](../reference/shells-pebbles.jpg) | shell (210.91, 213.87, 216.22)<br>pebble (97.61, 76.82, 76.42) | 7.6345 | white shell width 0.129688 W |
 | [wave-face](../reference/wave-face.jpg) | green face (105.10, 138.13, 101.54)<br>deep water (84.08, 108.18, 113.92)<br>crest mist (240.51, 236.53, 233.66) | 1.6061<br>0.2667 | crest spray width 0.146853 H |
-| [lit-swell](../reference/lit-swell.jpg) | backlit crest (147.54, 100.02, 82.83)<br>trough (64.74, 46.42, 42.61)<br>horizon glow (253.43, 251.02, 236.54) | 5.0689<br>0.1732 | swell crest spacing 0.103044 H |
+| [lit-swell](../reference/lit-swell.jpg) | backlit crest (228.14, 154.60, 110.71)<br>trough (195.51, 123.45, 95.70)<br>horizon glow (253.43, 251.02, 236.54) | 1.5352<br>0.4318 | swell crest spacing 0.111241 H |
 | [open-sea-glitter](../reference/open-sea-glitter.jpg) | glitter path (119.50, 80.34, 44.53)<br>side water (49.15, 42.15, 40.51) | 5.2844 | glitter band spacing 0.012309 H |
 | [cloud-shadows](../reference/cloud-shadows.jpg) | sunlit sea (92.81, 116.99, 143.68)<br>shaded sea (32.61, 81.05, 123.89)<br>cloud (197.03, 199.16, 200.47) | 2.2278<br>0.3015 | cloud shadow width 0.064062 W |
 | [windy-sea](../reference/windy-sea.jpg) | breaking water (182.52, 192.70, 200.17)<br>offshore water (24.85, 43.33, 59.49)<br>windblown mist (143.68, 165.25, 183.34) | 17.1217<br>1.5074 | blown spray width 0.063529 H |
@@ -78,6 +80,11 @@ On row 424, search x in [166, 235) at Y ≤ 0.45. Pixels 180 through 222 give 43
 when rounded. For the bright leading rim, scan down column 428 in [629, 733) at Y ≥ 0.55.
 Pixels 648 through 688 give 41 / 853 = 0.048066 H. The backlit foam in `swash-eye`
 appears dark against reflected sunlight.
+
+In `lit-swell` (1280 × 854), columns 700–719 sample the sunlit breaking crest on rows 221–224
+and the trough below it on rows 247–251. Farther right, scan column 940 over rows [200, 315)
+at Y ≥ 0.33 for runs of at least 0.002 H. The distant breaker and nearer crest give runs [211, 213)
+and [304, 310). Their centres are 95 pixels apart, giving a projected spacing of 0.111241 H.
 
 In `sand-caustics`, five bright ridge crossings give four gaps with a median of 142.75 pixels.
 This estimates the distance across the cells. In `dry-sand-ripples`, the 1% minimum run filters
