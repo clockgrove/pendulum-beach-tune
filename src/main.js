@@ -12,7 +12,7 @@ function showError(error) {
   console.error(error);
 }
 
-function bindSound(canvas, camera, { wind, direction, hud }) {
+function bindSound(canvas, camera, options) {
   const button = document.querySelector("#sound");
   let context;
   let audio;
@@ -53,7 +53,7 @@ function bindSound(canvas, camera, { wind, direction, hud }) {
     }
   }
 
-  if (hud) {
+  if (options.hud) {
     window.addEventListener("click", (event) => {
       if (event.isTrusted && (!audio || button.contains(event.target))) toggle();
     });
@@ -83,7 +83,7 @@ function bindSound(canvas, camera, { wind, direction, hud }) {
 
   return (swash) => {
     try {
-      sources = soundSources(swash, camera, wind, direction);
+      sources = soundSources(swash, camera, options.wind, options.direction);
       audio?.update(sources, camera);
     } catch (error) {
       failed(error);
@@ -94,7 +94,6 @@ function bindSound(canvas, camera, { wind, direction, hud }) {
 async function start() {
   const canvas = document.querySelector("canvas");
   const options = viewOptions(location.search);
-  const { seed, wind, direction } = options;
   const camera = new Camera(options.view);
   const updateSound = bindSound(canvas, camera, options);
   const renderer = await createRenderer(canvas, options.tier);
@@ -128,7 +127,8 @@ async function start() {
       move(previous === null ? 0 : (now - previous) / 1000);
       previous = now;
       const time = options.time ?? Math.max(0, now - startedAt) / 1000;
-      renderer.render({ ...camera, time, seed, wind, direction, frozen });
+      const { seed, sun, clouds, wind, direction } = options;
+      renderer.render({ ...camera, time, seed, sun, clouds, wind, direction, frozen });
       updateSound(renderer.swash);
       if (remaining) remaining--;
       await renderer.done();
@@ -153,7 +153,7 @@ async function start() {
     }
   }
 
-  const move = bindControls(canvas, camera, invalidate);
+  const move = bindControls(canvas, camera, invalidate, options);
   window.addEventListener("resize", invalidate);
   invalidate();
 }

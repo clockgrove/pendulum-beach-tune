@@ -10,6 +10,7 @@ export function viewOptions(search) {
   const seconds = Number(query.get("t"));
   const tier = query.get("tier");
   const view = query.get("view");
+  const clouds = query.get("clouds");
   const direction = number("direction", defaultDirection) % 360;
   let hash = 2166136261;
   for (const character of query.get("seed") ?? "8") {
@@ -22,6 +23,8 @@ export function viewOptions(search) {
     view,
     hud: query.get("hud") !== "0",
     sea: view === "sea",
+    sun: Math.max(-3, Math.min(5, number("sun", 5))),
+    clouds: ["scattered", "overcast"].includes(clouds) ? clouds : "clear",
     wind: Math.max(0, Math.min(25, number("wind", defaultWind))),
     direction: direction < 0 ? direction + 360 : direction,
   };
@@ -89,7 +92,32 @@ export class Camera {
   }
 }
 
-export function bindControls(canvas, camera, invalidate) {
+function bindWeather(options, invalidate) {
+  for (const [name, unit] of [["sun", "°"], ["wind", " m/s"]]) {
+    const slider = document.querySelector(`#${name}`);
+    const output = document.querySelector(`output[for="${name}"]`);
+    function showValue() {
+      output.value = options[name] + unit;
+      slider.setAttribute("aria-valuetext", output.value);
+    }
+    slider.value = options[name];
+    showValue();
+    slider.addEventListener("input", () => {
+      options[name] = slider.valueAsNumber;
+      showValue();
+      invalidate();
+    });
+  }
+  const clouds = document.querySelector("#clouds");
+  clouds.value = options.clouds;
+  clouds.addEventListener("input", () => {
+    options.clouds = clouds.value;
+    invalidate();
+  });
+}
+
+export function bindControls(canvas, camera, invalidate, options) {
+  bindWeather(options, invalidate);
   const held = new Set();
   let drag = null;
   const crouch = document.querySelector("#crouch");
@@ -111,6 +139,7 @@ export function bindControls(canvas, camera, invalidate) {
 
   window.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target.matches?.("input, select")) return;
     if (event.code === "KeyC") {
       if (!event.repeat) crouch.click();
     } else if (

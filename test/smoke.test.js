@@ -95,6 +95,25 @@ test(
       const standing = await frame(page);
       assert.ok(!standing.equals(initial), "changing the seed had no effect");
 
+      await page.getByRole("button", { name: "Weather" }).tap();
+      const sun = page.getByRole("slider", { name: "Sun height" });
+      const clouds = page.getByRole("combobox", { name: "Clouds" });
+      const wind = page.getByRole("slider", { name: "Wind speed" });
+      await sun.press("Home");
+      assert.equal(await sun.getAttribute("aria-valuetext"), "-3°");
+      await sun.press("End");
+      await clouds.press("s");
+      assert.equal(await clouds.inputValue(), "scattered");
+      await clouds.press("ArrowUp");
+      assert.equal(await clouds.inputValue(), "clear");
+      await wind.press("ArrowRight");
+      assert.equal(await wind.inputValue(), "6.1");
+      assert.ok(!standing.equals(await frame(page)), "wind did not redraw the paused beach");
+      await wind.press("ArrowLeft");
+      await page.keyboard.press("Escape");
+      assert.ok(await wind.isHidden());
+      assert.ok(standing.equals(await frame(page)), "weather keys moved the camera");
+
       await page.locator("#crouch").tap();
       assert.ok(!standing.equals(await frame(page)), "touch crouch had no effect");
       await page.keyboard.press("c");

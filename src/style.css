@@ -22,9 +22,14 @@ canvas:active {
 
 aside,
 #controls {
-  position: fixed;
   display: flex;
   align-items: center;
+}
+
+aside,
+#weather-toggle,
+#controls {
+  position: fixed;
   background: rgb(21 24 29 / 68%);
   border: 1px solid rgb(255 255 255 / 20%);
   box-shadow: 0 3px 20px rgb(25 13 4 / 10%);
@@ -44,7 +49,7 @@ aside {
   top: max(18px, env(safe-area-inset-top));
   left: max(18px, env(safe-area-inset-left));
   box-sizing: border-box;
-  max-width: calc(100% - 36px);
+  max-width: calc(100% - 160px - env(safe-area-inset-left) - env(safe-area-inset-right));
   gap: 0 10px;
   padding: 9px 13px;
   border-radius: 12px;
@@ -76,6 +81,78 @@ aside svg,
     12px system-ui,
     sans-serif;
   color: #f0ece6;
+}
+
+#weather-toggle,
+#weather {
+  top: max(18px, env(safe-area-inset-top));
+  right: max(18px, env(safe-area-inset-right));
+}
+
+#weather-toggle {
+  padding-inline: 14px;
+}
+
+#weather-toggle svg {
+  display: block;
+  color: #ffd598;
+}
+
+#weather-toggle:hover,
+#weather-toggle:active {
+  background: rgb(21 24 29 / 90%);
+}
+
+#weather {
+  box-sizing: border-box;
+  width: min(270px, 100% - 36px);
+  max-height: calc(100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  left: auto;
+  bottom: auto;
+  margin: 52px 0 0;
+  padding: 16px 18px 6px;
+  background: rgb(21 24 29 / 92%);
+  color: inherit;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 16px;
+  color-scheme: dark;
+  accent-color: #ffd598;
+}
+
+#weather div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#weather input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  cursor: pointer;
+}
+
+#weather output {
+  color: #ffd598;
+  font-variant-numeric: tabular-nums;
+}
+
+.endpoints {
+  font-size: 12px;
+  color: #f0ece6;
+}
+
+#weather select {
+  padding: 0 10px;
+  height: 40px;
+  margin-block: 14px;
+  background: #383b40;
+  color: inherit;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
 }
 
 #controls {
@@ -152,7 +229,8 @@ kbd {
 button:active {
   background: rgb(255 213 152 / 35%);
 }
-button:focus-visible {
+button:focus-visible,
+#weather :focus-visible {
   outline: 2px solid #ffd598;
 }
 
@@ -175,6 +253,11 @@ button:focus-visible {
 @media (max-width: 600px) {
   aside {
     flex-wrap: wrap;
+    gap: 0 5px;
+    padding: 6px 7px;
+  }
+  aside svg {
+    display: none;
   }
   #adapter {
     width: 100%;
@@ -203,6 +286,22 @@ button:focus-visible {
   #look svg,
   #crouch svg {
     display: none;
+  }
+}
+
+@media (max-height: 310px) {
+  #weather {
+    padding-block: 8px 2px;
+  }
+  #weather input {
+    height: 28px;
+  }
+  #weather .endpoints {
+    display: none;
+  }
+  #weather select {
+    height: 36px;
+    margin-block: 6px;
   }
 }
 

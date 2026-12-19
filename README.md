@@ -19,6 +19,10 @@ Web Audio synthesizes the sound in the page. Breaking waves drive a low boom, mo
 water hisses, and the retreating wash rattles the pebbles. The wind grows louder with speed
 and comes from upwind. Turn, walk or crouch to hear how the sounds shift around you.
 
+Open **Weather** to slide the sun from golden hour down to dusk, change cloud cover or
+adjust wind speed. This works in any view, even while paused. Tab to a control and use
+the arrow keys to adjust it. Press Escape to close the panel and resume looking around.
+
 ## Repeat a view
 
 Open [a paused view](https://clockgrove.github.io/pendulum-beach-tune/?t=12&seed=8&tier=high)
@@ -35,14 +39,16 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 | `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
 | `seed=8` | Use the same procedural detail. Any string works. |
 | `view=sea` | Start 6 m offshore facing the sun with a 22° vertical field of view. Omit for the shore. |
+| `sun=5` | Set the sun's height in degrees above the horizon, clamped from −3 (dusk) to 5 (golden hour, the default). |
+| `clouds=clear` | Choose `clear` (the default), `scattered` or `overcast`. |
 | `wind=6` | Set wind speed in m/s, clamped to 0–25. The default is 6. Swell remains at zero wind. |
 | `direction=250` | Set the direction the wind travels in degrees from along the shore (+Z) toward the sea (+X at 90°). The default is 250°. |
 | `tier=high` | Choose `low`, `medium` or `high`. By default the device determines the tier. |
 | `hud=0` | Hide telemetry and controls for a clean capture. |
 
 Use the same viewport, device and tier for comparisons. Wait for `window.beachReady` after
-navigation or camera changes so the GPU can finish accumulating samples. On a machine with the
-[GPU capture service](AGENTS.md), run
+navigation, camera movement or weather changes so the GPU can finish accumulating samples.
+On a machine with the [GPU capture service](AGENTS.md), run
 
 ```sh
 node scripts/gpu-capture.mjs --out shots --ready 'window.beachReady' \
