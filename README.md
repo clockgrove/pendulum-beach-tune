@@ -29,6 +29,7 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 | --- | --- |
 | `view=wash` | Start crouched 20 cm above the waterline, looking down through the wash at the sand. |
 | `view=swash` | Start crouched on the sand looking along the moving edge of the wash. |
+| `view=wet` | Start crouched looking down at the sand as the wash recedes. Use a 1280 × 1280 viewport to match the wet-sand reference. |
 | `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
 | `view=shore` | Stand and look along the beach with the sand in the foreground. |
 | `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
@@ -45,6 +46,7 @@ navigation or camera changes so the GPU can finish accumulating samples. On a ma
 
 ```sh
 node scripts/gpu-capture.mjs --out shots --ready 'window.beachReady' \
+  '/index.html?view=wet&t=10.5&seed=8&tier=high&hud=0@1280x1280' \
   '/index.html?t=12&seed=8&tier=high&hud=0@1920x1080' \
   '/index.html?t=12&seed=8&tier=high&hud=0@390x844'
 ```

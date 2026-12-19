@@ -98,6 +98,18 @@ test("view=swash starts crouched inland looking along the waterline at any time"
   assert.equal(eye.toggleHeight(), true);
 });
 
+test("view=wet keeps the same patch of sand in frame across capture times", () => {
+  const degree = Math.PI / 180;
+  const eye = new Camera(viewOptions("?view=wet&t=10.5&seed=8").view);
+  assert.deepEqual(eye, new Camera(viewOptions("?view=wet&t=15").view));
+  assert.equal(eye.height, 0.2);
+  assert.equal(eye.offshore, -2.2);
+  assert.equal(eye.distance, -2.6);
+  assert.equal(eye.yaw, 8 * degree);
+  assert.equal(eye.pitch, -20.25 * degree);
+  assert.equal(eye.fov, 0);
+});
+
 test("view=wash starts crouched looking down into the shallows at any time", () => {
   const degree = Math.PI / 180;
   const eye = new Camera(viewOptions("?view=wash&t=12").view);

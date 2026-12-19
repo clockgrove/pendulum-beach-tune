@@ -101,6 +101,32 @@ test("a breaking front spreads unevenly, stalls up the grade and drains to a wet
   assert.ok(s.wetness[inner] > 0.5 && s.breaking[inner] < 0.01);
 });
 
+test("exposed sand drains over twelve seconds and saturates again on the next run-up", () => {
+  const s = createSwash();
+  s.update({ ...view, time: 0 });
+  const sand = at(s, -2.4, 0);
+  assert.equal(s.wetness[sand], 0);
+
+  for (let time = 1; time <= 10; time++) s.update({ ...view, time });
+  assert.ok(s.depth[sand] > 0.002);
+  assert.equal(s.wetness[sand], 1);
+
+  s.update({ ...view, time: 11 });
+  const fresh = s.wetness[sand];
+  assert.ok(s.depth[sand] < 0.002 && fresh > 0.9 && fresh < 1);
+  for (let time = 12; time <= 30; time++) {
+    s.update({ ...view, time });
+    assert.ok(s.depth[sand] < 0.002);
+    const expected = fresh - (time - 11) / 12;
+    if (expected > 0) assert.ok(Math.abs(s.wetness[sand] - expected) < 0.001, `wetness at ${time}s`);
+    else assert.equal(s.wetness[sand], 0);
+  }
+
+  s.update({ ...view, time: 32 });
+  assert.ok(s.depth[sand] > 0.002);
+  assert.equal(s.wetness[sand], 1);
+});
+
 test("heavy surf divides around a high boulder and pours over a low one", () => {
   const s = createSwash();
   let split = false, overtopped = false;
