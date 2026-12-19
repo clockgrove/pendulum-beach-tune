@@ -83,6 +83,21 @@ test("view presets set repeatable starting poses and leave the camera movable", 
   assert.ok(shore.distance > start("?view=shore").distance);
 });
 
+test("view=swash starts crouched inland looking along the waterline at any time", () => {
+  const degree = Math.PI / 180;
+  const eye = new Camera(viewOptions("?view=swash&t=12").view);
+  assert.deepEqual(eye, new Camera(viewOptions("?view=swash").view));
+  assert.equal(eye.height, 0.2);
+  assert.equal(eye.offshore, -2.2);
+  assert.equal(eye.distance, 0);
+  assert.equal(eye.yaw, 18 * degree);
+  assert.equal(eye.pitch, -9 * degree);
+  eye.step(new Set(["KeyW"]), 0.05);
+  assert.ok(eye.distance > 0);
+  assert.equal(eye.offshore, -2.2);
+  assert.equal(eye.toggleHeight(), true);
+});
+
 test("looking around and crouching preserve the walking axis and position", () => {
   const eye = new Camera();
   const start = { ...eye };

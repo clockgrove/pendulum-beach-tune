@@ -115,6 +115,9 @@ fn fresnel(cosine: f32) -> f32 {
 @group(0) @binding(2) var compare: sampler_comparison;
 @group(0) @binding(3) var contacts: texture_2d<f32>;
 @group(0) @binding(4) var linear: sampler;
+@group(0) @binding(5) var flow: texture_2d<f32>;
+@group(0) @binding(6) var<uniform> grid: vec4f;
+@group(0) @binding(7) var terrain: texture_2d<f32>;
 
 fn lightSpace(p: vec3f) -> vec3f {
   let right = normalize(vec3f(sun.z, 0, -sun.x));
@@ -177,7 +180,7 @@ fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f3
 
 ${bedWGSL}
 
-fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
+fn beachDistance(eye: vec3f, ray: vec3f) -> f32 {
   // An offshore eye can hit the wash at y = 0 even when looking inland.
   if (ray.y < 0.0 && eye.x * -ray.y + eye.y * ray.x >= 0.0) {
     return eye.y / max(-ray.y, 0.00001);
@@ -205,7 +208,69 @@ fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
   return mix(t, plane, smoothstep(32.0, 60.0, plane));
 }
 
-fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
+fn gridUV(p: vec2f) -> vec2f {
+  return ((p - grid.xy) / grid.z + 0.5) / vec2f(textureDimensions(flow));
+}
+
+fn localWeight(uv: vec2f) -> f32 {
+  let margin = min(uv, 1.0 - uv) * vec2f(textureDimensions(flow)) * grid.z;
+  return smoothstep(0.2, 2.6, min(margin.x, margin.y));
+}
+
+fn waterLevel(p: vec2f) -> f32 {
+  // Gather at the centre of the four texels. Hardware rounding near a
+  // texel boundary otherwise selects a different cell from fract().
+  let cell = (p - grid.xy) / grid.z;
+  let centre = (floor(cell) + 1.0) / vec2f(textureDimensions(flow));
+  let depth = textureGather(0, flow, linear, centre);
+  let ground = textureGather(0, terrain, linear, centre);
+  // Exclude emerged boulders before interpolation. Their visible surface
+  // comes from the scanned mesh, including films draining down steep sides.
+  let sandHeight = bed(p).x;
+  let wet = smoothstep(vec4f(0.001), vec4f(0.014), depth);
+  let level = mix(vec4f(sandHeight), ground, wet) + depth;
+  let f = fract(cell);
+  let row = mix(level.wx, level.zy, f.x);
+  return mix(max(0.0, sandHeight), mix(row.x, row.y, f.y), localWeight(gridUV(p)));
+}
+
+fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
+  let beach = beachDistance(eye, ray);
+  // Start below the highest breaker. Walk front to back so a near crest
+  // can hide the trough behind it even at a crouching eye height.
+  let start = max(0.025, (eye.y - 0.65) / max(0.0001, -ray.y));
+  let extent = vec2f(textureDimensions(flow)) * grid.z;
+  let bounds = grid.xy + select(vec2f(0), extent, ray.xz > vec2f(0));
+  let reach = abs(bounds - eye.xz) / max(abs(ray.xz), vec2f(0.0001));
+  let end = min(reach.x, reach.y);
+  if (start >= end || ray.y > 0.3) { return beach; }
+  var lo = 0.0;
+  var hi = start;
+  var above = eye.y;
+  for (var i = 0; i < 96; i++) {
+    let p = eye + hi * ray;
+    // Keep the lens clear when a high wave runs under the camera.
+    let gap = p.y - min(eye.y - 0.055 + hi * 0.15, waterLevel(p.xz));
+    if (gap <= 0.0) {
+      var below = gap;
+      for (var j = 0; j < 4; j++) {
+        let t = mix(lo, hi, clamp(above / (above - below), 0.06, 0.94));
+        let q = eye + t * ray;
+        let delta = q.y - min(eye.y - 0.055 + t * 0.15, waterLevel(q.xz));
+        if (delta > 0.0) { lo = t; above = delta; }
+        else { hi = t; below = delta; }
+      }
+      return mix(lo, hi, above / (above - below));
+    }
+    if (hi >= end || p.y > 0.66) { break; }
+    lo = hi;
+    above = gap;
+    hi = min(end, hi + clamp(gap / (0.32 - ray.y), grid.z, 0.85));
+  }
+  return beach;
+}
+
+fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
   let dry = 1.0 - wet;
   let wind = field(p * vec2f(0.66, 0.41), footprint * 0.6);
   let drift = field(p * 1.9, footprint * 1.9);
@@ -253,8 +318,8 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, 
   let albedo = mix(vec3f(0.34, 0.236, 0.138), vec3f(0.105, 0.069, 0.046), wet);
   let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * grit;
   var color = albedo * diffuse * max(0.1, texture);
-  if (wet > 0.0) {
-    color += wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
+  if (wet > 0.0 && cover < 1.0) {
+    color += (1.0 - cover) * wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
   }
   return color;
 }
@@ -409,6 +474,93 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
        + skyLight + vec3f(1.0, 0.24, 0.02) * glitter * light;
 }
 
+// Two overlapping short advections keep the texture moving with the
+// current without accumulating distortion in the velocity gradients.
+fn carried(p: vec2f, velocity: vec2f, time: f32, width: f32) -> vec3f {
+  let phase = fract(vec2f(time * 1.7) + vec2f(0, 0.5));
+  let a = field(p - velocity * (phase.x - 0.5) / 1.7, width);
+  let b = field(p - velocity * (phase.y - 0.5) / 1.7 + 13.7, width);
+  return mix(a, b, smoothstep(0.0, 0.5, abs(phase.x - 0.5)));
+}
+
+fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,
+         quality: f32, light: f32, contact: f32) -> vec3f {
+  let uv = gridUV(hit);
+  let water = textureSampleLevel(flow, linear, uv, 0);
+  let ground = textureSampleLevel(terrain, linear, uv, 0);
+  let depth = water.x;
+  let velocity = water.yz;
+  let speed = length(velocity);
+  let dx = vec2f(0.5 * grid.z, 0.0);
+  let slopes = vec2f(waterLevel(hit + dx) - waterLevel(hit - dx),
+                     waterLevel(hit + dx.yx) - waterLevel(hit - dx.yx)) / grid.z;
+  let bedNormal = bed(hit);
+  let span = width / max(0.06, abs(ray.y - dot(slopes, ray.xz)));
+  let size = mix(width, span, 0.35);
+  let ruffle = field(p * 3.9, span * 3.9);
+  let ragged = field(p * 17.0 + ruffle.x, size * 17.0);
+  let froth = field(p * 86.0, size * 86.0);
+  // Convert the millimetre wetting contour to a distance in metres so
+  // a centimetre-wide scalloped rim follows even a steep advancing bore.
+  let gradient = max(0.016, length(slopes - bedNormal.yz));
+  let edge = (depth - 0.003) / gradient + 0.16 * ruffle.x + 0.044 * ragged.x + 0.012 * froth.x;
+  let aa = max(0.001, 0.6 * span);
+  let cover = smoothstep(-aa, aa, edge) * smoothstep(0.0002, 0.0018, depth);
+  let wet = max(cover, ground.y);
+  if (cover == 0.0) {
+    return sand(ray, hit, p, wet, 0.0, width, footprint, quality, light) * (1.0 - 0.92 * contact);
+  }
+
+  let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);
+  let ripple = carried(p * 14.0 + 0.6 * rolls.x, velocity * 14.0, time, size * 14.0);
+  let grain = carried(p * 51.0 + ripple.x, velocity * 51.0, time, size * 51.0);
+  let rough = smoothstep(0.001, 0.045, depth) * (0.42 + 0.58 * smoothstep(0.0, 1.5, speed));
+  let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
+  let fine = carried(turn * p * 117.0 + grain.x, turn * velocity * 117.0, time, size * 117.0);
+  let capillary = waves(turn * p + 0.007 * vec2f(ripple.x, rolls.x), time, size,
+                        vec4f(125, 192, 258, 375), vec4f(-2.6, 2.94, -1.97, 2.2),
+                        vec4f(0.00017, 0.0001, 0.00007, 0.000035));
+  let relief = transpose(turn) * (gradientAt(capillary, capillary.phase) + 0.033 * fine.yz);
+  let slope = slopes + (0.021 + 0.12 * rough + 0.12 * water.w)
+                     * (rolls.yz + 0.8 * ripple.yz + 0.61 * grain.yz)
+                     + relief * smoothstep(0.001, 0.012, depth) * (0.51 + 0.85 * speed / (1.0 + speed));
+  let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
+  let under = refract(ray, normal, 1.0 / 1.333);
+  let path = depth / max(0.35, -under.y);
+  let shift = path * under.xz;
+  let bottom = hit + shift;
+  let lit = visibility(vec3f(bottom.x, bed(bottom).x, bottom.y), vec3f(0, 1, 0), quality);
+  let sandColor = sand(ray, bottom, p + shift, wet, cover, width, span, quality, lit);
+  let caustic = exp(-120.0 * pow(abs(rolls.x + 0.35 * ripple.x), 2.0));
+  let focusing = smoothstep(0.004, 0.04, depth) * (1.0 - smoothstep(0.015, 0.1, span));
+  let bottomLight = sandColor * (1.0 - 0.92 * contact) * (1.0 + lit * focusing * (2.6 * caustic - 0.4));
+  let transmittance = exp(-path * vec3f(6.5, 3.6, 2.9));
+  let body = mix(vec3f(0.005, 0.025, 0.028), bottomLight, transmittance);
+  let specular = reflection(ray, normal, 0.021 + 0.046 * rough, quality, light);
+  // A facet facing away from the sky reflects neighbouring water.
+  let skyView = smoothstep(-0.04, 0.09, reflect(ray, normal).y);
+  let clear = body * (1.0 - skyView * fresnel(-dot(normal, ray))) + specular;
+
+  let rim = (1.0 - smoothstep(0.009, 0.022 + aa, abs(edge - 0.017))) * 0.03 / (0.03 + aa);
+  let bubbles = field(p * 347.0 + 1.7 * grain.x, size * 347.0).x;
+  let fizz = field(turn * p * 853.0 + fine.x, size * 853.0).x;
+  let holes = abs(ripple.x + 0.39 * grain.x + 0.19 * fine.x + 0.12 * bubbles);
+  let lace = 1.0 - smoothstep(0.025, 0.053 + 1.8 * size, holes);
+  let fringe = (1.0 - smoothstep(0.025, 0.19, edge)) * (0.64 + rolls.x);
+  let breaker = smoothstep(0.045, 0.8, water.w + (0.38 * rolls.x + 0.29 * grain.x) * sqrt(water.w));
+  // On the return flow, thin remnants separate into stranded clusters.
+  let uprush = smoothstep(-0.08, 0.24, -velocity.x);
+  let supply = max(uprush, smoothstep(0.002, 0.011, depth));
+  let density = max(rim, breaker) + fringe * 0.47;
+  let gaps = smoothstep(0.1, 0.2, holes + 0.18 * froth.x - 0.13 * density);
+  let clusters = density * (1.0 - gaps) * mix(0.09, 0.9, supply);
+  let threads = lace * (fringe + 0.79 * sqrt(breaker)) * mix(0.42, 1.0, supply);
+  let foam = clamp(clusters + threads + 0.24 * rim * uprush, 0.0, 1.0);
+  let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
+            * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
+  return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, foam), cover);
+}
+
 fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
   let offset = seed * vec2f(31.7, 73.1);
   if (distanceM >= 1e9) { return sky(ray, quality, pixel, offset); }
@@ -418,6 +570,17 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   let p = hit + offset;
   let width = distanceM * pixel;
   let footprint = width / max(incidence, 0.001);
+  let light = visibility(eye + ray * distanceM, vec3f(0, 1, 0), quality);
+  let uv = 0.5 + (hit - vec2f(0, 8)) * ${contactScale}.0 / vec2f(textureDimensions(contacts));
+  let border = min(uv, 1.0 - uv);
+  let contact = textureSampleLevel(contacts, linear, uv, 0).r * smoothstep(0.0, 0.012, min(border.x, border.y));
+  let weight = localWeight(gridUV(hit));
+  var local = vec3f(0);
+  if (weight > 0.0) {
+    local = sheet(ray, hit, p, time, width, footprint, quality, light, contact);
+    if (weight == 1.0) { return aerial(local, ray, distanceM, hit, quality); }
+  }
+
   let bend = field(p * vec2f(0.064, 0.18) + vec2f(0.0, time * 0.062), footprint * 0.18).x;
   let wash = field(p * vec2f(0.27, 0.63) - vec2f(time * 0.12, 0.0), footprint * 0.6).x;
   let tide = 0.54 + 0.81 * bend + 0.63 * wash + 0.115 * sin(0.49 * time);
@@ -426,15 +589,11 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   let edge = hit.x - tide - 0.29 * coast - 0.081 * lace;
   let aa = max(0.002, width * (1.0 + abs(ray.x) / max(incidence, 0.001)));
   let cover = smoothstep(-aa, aa, edge);
-  let light = visibility(eye + ray * distanceM, vec3f(0, 1, 0), quality);
-  let uv = 0.5 + (hit - vec2f(0, 8)) * ${contactScale}.0 / vec2f(textureDimensions(contacts));
-  let border = min(uv, 1.0 - uv);
-  let contact = textureSampleLevel(contacts, linear, uv, 0).r * smoothstep(0.0, 0.012, min(border.x, border.y));
   var color = vec3f(0);
   if (cover < 1.0) {
     let strand = hit.x - 0.84 * bend - 0.41 * wash + 0.21 * coast + 0.035 * lace;
     let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
-    color = sand(ray, hit, p, wet, width, footprint, quality, light);
+    color = sand(ray, hit, p, wet, 0.0, width, footprint, quality, light);
   }
   if (cover > 0.0 && !skipSea) {
     color = mix(color, sea(ray, p, time, edge, eye.y, footprint, pixel, quality, light), cover);
@@ -448,7 +607,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
     let foam = clamp((rim * (0.22 + fringe) + rafts) * (0.69 + bubbles), 0.0, 1.0);
     color = mix(color, vec3f(0.51, 0.38, 0.26) * mix(0.48, 1.0, light), foam);
   }
-  return aerial(color * (1.0 - 0.92 * contact), ray, distanceM, hit, quality);
+  return aerial(mix(color * (1.0 - 0.92 * contact), local, weight), ray, distanceM, hit, quality);
 }
 
 fn aerial(color: vec3f, ray: vec3f, distanceM: f32, hit: vec2f, quality: f32) -> vec3f {
@@ -493,6 +652,12 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
   let tide = p.y + 0.082 * seam.x + 0.04 * cracks.x + 0.023 * chip.x + 0.009 * grit.x;
   let exposure = smoothstep(-2.4, -0.2, p.x);
   var wet = exposure * (1.0 - smoothstep(0.12, 0.25, tide));
+  let uv = gridUV(p.xz);
+  let water = textureSampleLevel(flow, linear, uv, 0);
+  let ground = textureSampleLevel(terrain, linear, uv, 0);
+  let level = ground.x + water.x;
+  let damp = ground.y * (1.0 - smoothstep(0.01, 0.12, tide - level));
+  var runoff = 0.0;
   var albedo = color * color;
   if (kind < 0.5) {
     // Long hanging weed, broken into fine filaments along the edge of each patch.
@@ -501,10 +666,15 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
     let weed = exposure * smoothstep(-0.06, 0.15, growth) * (1.0 - smoothstep(0.072, 0.205, tide));
     let stone = max(vec3f(0.027), 1.68 * albedo + vec3f(0.067, 0.056, 0.049) + seam.x * 0.11);
     albedo = mix(stone, vec3f(0.058, 0.071, 0.016) * (1.0 + 1.25 * strand.x), weed);
+    wet = mix(wet, damp, localWeight(uv));
+    let current = smoothstep(0.06, 0.65, length(water.yz));
+    let channels = smoothstep(-0.25, 0.18, strand.x + 0.7 * cracks.x);
+    runoff = wet * localWeight(uv) * smoothstep(0.0005, 0.006, water.x)
+           * (0.24 + 0.76 * current) * channels;
     albedo *= 1.0 - 0.67 * wet;
     wet = max(wet, weed);
   } else if (kind < 2.5) {
-    wet = 0.67 * smoothstep(-1.36, -0.3, p.x);
+    wet = 0.67 * mix(smoothstep(-1.36, -0.3, p.x), damp, localWeight(uv));
   }
   let texture = max(0.17, 1.0 + 0.52 * cracks.x + 1.02 * flecks);
   let light = visibility(p, normal, quality);
@@ -515,6 +685,16 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
   var result = albedo * texture * (skyLight + direct);
   if (wet > 0.0) {
     result += wet * reflection(ray, n, 0.092 + 0.081 * (1.0 - wet), quality, light);
+  }
+  if (runoff > 0.0) {
+    let fall = vec3f(water.y, -0.85, water.z);
+    let along = fall - dot(fall, normal) * normal;
+    let streak = carried(vec2f(p.x + 0.73 * p.z, p.y) * vec2f(51, 12),
+                         vec2f(along.x + 0.73 * along.z, along.y) * vec2f(51, 12), frame.settings.x, width * 51.0);
+    let film = normalize(normal + 0.13 * along * streak.z + 0.06 * tangent);
+    let glint = reflection(ray, film, 0.032, quality, light);
+    let air = (0.3 + 0.7 * water.w) * smoothstep(0.1, 0.45, streak.x + 0.4 * grit.x);
+    result += runoff * (glint + air * (vec3f(0.16, 0.18, 0.23) + 0.3 * light * sunlight));
   }
   return aerial(result * occlusion, ray, distanceM, p.xz, quality);
 }

@@ -46,7 +46,7 @@ async function start() {
       move(previous === null ? 0 : (now - previous) / 1000);
       previous = now;
       const time = options.time ?? Math.max(0, now - startedAt) / 1000;
-      renderer.render({ ...camera, time, seed, wind, direction });
+      renderer.render({ ...camera, time, seed, wind, direction, frozen });
       if (remaining) remaining--;
       await renderer.done();
 

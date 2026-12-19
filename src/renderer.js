@@ -1,6 +1,7 @@
 import { defaultDirection, defaultWind } from "./controls.js";
 import { contactSize, shoreGeometry, vertexFloats } from "./objects.js";
 import { sceneWGSL } from "./scene.js";
+import { createSwash } from "./swash.js";
 
 const tiers = {
   low: { quality: 0, pixels: 550_000, samples: 4 },
@@ -252,7 +253,9 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
   function bindings(program, ...resources) {
     return device.createBindGroup({
       layout: program.getBindGroupLayout(0),
-      entries: resources.map((resource, binding) => ({ binding, resource })),
+      entries: resources
+        .map((resource, binding) => ({ binding, resource }))
+        .filter(({ resource }) => resource !== null),
     });
   }
   function upload(data, usage) {
@@ -296,8 +299,35 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
   });
   device.queue.writeTexture({ texture: contacts }, geometry.contacts, { bytesPerRow: contactSize[0] }, contactSize);
-  const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), sampler);
-  const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare);
+
+  const swash = createSwash();
+  const size = [swash.width, swash.height];
+  const usage = GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING;
+  const flow = device.createTexture({ size, format: "rgba16float", usage });
+  const terrain = device.createTexture({ size, format: "rg16float", usage });
+  const grid = device.createBuffer({
+    size: 16,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  const water = new Float16Array(4 * swash.depth.length);
+  const ground = new Float16Array(2 * swash.depth.length);
+  function uploadSwash() {
+    const { depth, vx, vz, breaking, bed, wetness, x0, z0, spacing, width } = swash;
+    for (let i = 0; i < depth.length; i++) {
+      water[4 * i] = depth[i];
+      water[4 * i + 1] = vx[i];
+      water[4 * i + 2] = vz[i];
+      water[4 * i + 3] = breaking[i];
+      ground[2 * i] = bed[i];
+      ground[2 * i + 1] = wetness[i];
+    }
+    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: 8 * width }, size);
+    device.queue.writeTexture({ texture: terrain }, ground, { bytesPerRow: 4 * width }, size);
+    device.queue.writeBuffer(grid, 0, new Float32Array([x0, z0, spacing, 0]));
+  }
+  const fields = [sampler, flow.createView(), { buffer: grid }, terrain.createView()];
+  const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), ...fields);
+  const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare, null, ...fields);
 
   let image, history, depth, depthView, layers, prefixes, resolved, pyramid, output;
   let previous;
@@ -366,9 +396,11 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     fov = 0,
     wind = defaultWind,
     direction = defaultDirection,
+    frozen = false,
   }) {
     if (failure) throw failure;
     resize();
+    if (swash.update({ time, seed, wind, direction, distance, frozen })) uploadSwash();
     const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;
@@ -455,6 +487,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     isFallbackAdapter: info?.isFallbackAdapter,
     tier,
     samples,
+    swash,
     render,
     done,
   };
