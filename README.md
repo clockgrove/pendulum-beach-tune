@@ -11,7 +11,8 @@ on-screen arrows to walk along the shore. Press **C** or tap **Crouch** to lower
 the waterline. Press **C** again or tap **Stand** to get up.
 
 Tap or click anywhere to start the sound. Use **Sound** (the speaker icon on small screens) or
-press **M** to mute or turn it back on. **M** also works with the controls hidden. A paused view
+press **M** to mute or turn it back on. With the controls hidden (`hud=0`), tap or click the
+beach again to toggle sound, or press **M**. Dragging still turns the camera. A paused view
 keeps playing the mix at that instant.
 
 Web Audio synthesizes the sound in the page. Breaking waves drive a low boom, moving shallow

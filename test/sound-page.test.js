@@ -60,6 +60,8 @@ test("the first tap or click starts beach sound and mute lasts until toggled", {
     await checkSound(page, true);
     await sound.tap();
     await checkSound(page, false);
+    await page.touchscreen.tap(180, 120);
+    await checkSound(page, false);
     await page.locator("#crouch").tap();
     await page.waitForFunction(() => window.beachReady);
     await checkSound(page, false);
@@ -73,6 +75,21 @@ test("the first tap or click starts beach sound and mute lasts until toggled", {
     await page.keyboard.press("m");
     await checkSound(page, false);
     await page.keyboard.press("m");
+    await checkSound(page, true);
+
+    await page.goto(url + "&hud=0&t=12");
+    await page.waitForFunction(() => window.beachReady);
+    await page.touchscreen.tap(180, 120);
+    await checkSound(page, true);
+    await page.touchscreen.tap(180, 120);
+    await checkSound(page, false);
+    await page.mouse.move(180, 120);
+    await page.mouse.down();
+    await page.mouse.move(210, 120);
+    await page.mouse.move(180, 120);
+    await page.mouse.up();
+    await checkSound(page, false);
+    await page.touchscreen.tap(180, 120);
     await checkSound(page, true);
   } finally {
     await browser.close();

@@ -12,7 +12,7 @@ function showError(error) {
   console.error(error);
 }
 
-function bindSound(camera, wind, direction) {
+function bindSound(canvas, camera, { wind, direction, hud }) {
   const button = document.querySelector("#sound");
   let context;
   let audio;
@@ -53,9 +53,29 @@ function bindSound(camera, wind, direction) {
     }
   }
 
-  window.addEventListener("click", (event) => {
-    if (event.isTrusted && (!audio || button.contains(event.target))) toggle();
-  });
+  if (hud) {
+    window.addEventListener("click", (event) => {
+      if (event.isTrusted && (!audio || button.contains(event.target))) toggle();
+    });
+  } else {
+    // Pointer capture can produce a click even after a camera drag.
+    let press;
+    canvas.addEventListener("pointerdown", (event) => {
+      press = event.isPrimary && event.button === 0 ? event : null;
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (press?.pointerId !== event.pointerId) return;
+      if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 5) press = null;
+    });
+    canvas.addEventListener("pointercancel", () => {
+      press = null;
+    });
+    canvas.addEventListener("pointerup", (event) => {
+      if (press?.pointerId !== event.pointerId) return;
+      press = null;
+      if (event.isTrusted) toggle();
+    });
+  }
   window.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.code === "KeyM") toggle();
@@ -76,7 +96,7 @@ async function start() {
   const options = viewOptions(location.search);
   const { seed, wind, direction } = options;
   const camera = new Camera(options.view);
-  const updateSound = bindSound(camera, wind, direction);
+  const updateSound = bindSound(canvas, camera, options);
   const renderer = await createRenderer(canvas, options.tier);
   const frozen = options.time !== null;
   const timing = document.querySelector("#timing");
