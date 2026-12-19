@@ -10,6 +10,7 @@ export function viewOptions(search) {
     time: query.has("t") && Number.isFinite(Math.fround(seconds)) ? seconds : null,
     seed: (hash >>> 8) / 2 ** 24,
     tier: ["low", "medium", "high"].includes(tier) ? tier : undefined,
+    view: query.get("view"),
     hud: query.get("hud") !== "0",
   };
 }
@@ -22,6 +23,17 @@ export class Camera {
   pitch = -6 * degree;
   height = standing;
   distance = 0;
+
+  constructor(view) {
+    if (view === "rock") {
+      this.yaw = 22 * degree;
+      this.distance = 0.85;
+      this.toggleHeight();
+    } else if (view === "shore") {
+      this.yaw = -8 * degree;
+      this.pitch = -14 * degree;
+    }
+  }
 
   toggleHeight() {
     this.height = this.height === standing ? 0.2 : standing;
@@ -50,8 +62,13 @@ export function bindControls(canvas, camera, invalidate) {
   const held = new Set();
   let drag = null;
   const crouch = document.querySelector("#crouch");
+  function updateHeightLabel() {
+    crouch.querySelector("span").textContent = camera.height === standing ? "Crouch" : "Stand";
+  }
+  updateHeightLabel();
   crouch.addEventListener("click", () => {
-    crouch.querySelector("span").textContent = camera.toggleHeight() ? "Crouch" : "Stand";
+    camera.toggleHeight();
+    updateHeightLabel();
     invalidate();
   });
 

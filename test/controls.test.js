@@ -25,6 +25,26 @@ test("numeric and text seeds give repeatable GPU values independent of time", ()
   }
 });
 
+test("view presets set repeatable starting poses and leave the camera movable", () => {
+  const start = (search) => new Camera(viewOptions(search).view);
+  const defaultView = new Camera();
+  assert.deepEqual(start(""), defaultView);
+  assert.deepEqual(start("?view=unknown"), defaultView);
+
+  const rock = start("?view=rock&t=12");
+  assert.equal(rock.height, 0.2);
+  assert.ok(rock.distance > 0 && rock.yaw > defaultView.yaw && rock.pitch < 0);
+  rock.toggleHeight();
+  assert.equal(rock.height, defaultView.height);
+  assert.equal(start("?view=rock").height, 0.2);
+
+  const shore = start("?view=shore");
+  assert.equal(shore.height, defaultView.height);
+  assert.ok(shore.yaw < 0 && shore.pitch < defaultView.pitch);
+  shore.step(new Set(["forward"]), 0.05);
+  assert.ok(shore.distance > start("?view=shore").distance);
+});
+
 test("looking around and crouching preserve the walking axis and position", () => {
   const eye = new Camera();
   const start = { ...eye };
