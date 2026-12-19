@@ -4,12 +4,39 @@ import { bedHeight, rocks } from "./shore.js";
 const tau = 2 * Math.PI;
 const { cos, sin } = Math;
 
-function randomSequence() {
-  let seed = 71249;
+function randomSequence(seed = 71249) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 2 ** 32;
   };
+}
+
+function overlaps(items, x, z, width) {
+  return items.some(p =>
+    (x - p.x) ** 2 + (z - p.z) ** 2 < ((Math.max(p.width, p.depth) + width) * 0.54) ** 2
+  );
+}
+
+function gravelPocket(pieces) {
+  const random = randomSequence(9143);
+  const limit = pieces.length + 300;
+  // Lay down the larger stones first, then sift smaller chips into the gaps.
+  const attempts = 4500;
+  for (let i = 0; i < attempts && pieces.length < limit; i++) {
+    const angle = tau * random();
+    const radius = Math.sqrt(random());
+    const x = -1.215 + 0.29 * radius * cos(angle);
+    const z = 5.02 + 0.48 * radius * sin(angle);
+    const width = 0.012 + (0.05 + 0.075 * random()) * (1 - i / attempts) ** 3;
+    if (overlaps(rocks, x, z, width) || overlaps(pieces, x, z, width)) continue;
+    const shell = random() < 0.19;
+    const depth = width * (shell ? 0.74 + random() * 0.19 : 0.73 + random() * 0.26);
+    const height = width * (shell ? 0.22 + random() * 0.13 : 0.35 + random() * 0.38);
+    pieces.push({
+      x, z, width, depth, height, yaw: tau * random(), shell,
+      base: bedHeight(x, z) - height * (0.24 + random() * 0.24),
+    });
+  }
 }
 
 function scatter(random) {
@@ -26,15 +53,14 @@ function scatter(random) {
       const width = shell ? 0.043 + 0.065 * random() : 0.019 + 0.14 * random() ** 2;
       const depth = width * (shell ? 0.86 : 0.52 + 0.41 * random());
       const height = width * (shell ? 0.28 : 0.29 + 0.37 * random());
-      if (u > -0.05 || [...rocks, ...pieces].some(p =>
-        Math.hypot(u - p.x, v - p.z) < (Math.max(p.width, p.depth) + width) * 0.54
-      )) continue;
+      if (u > -0.05 || overlaps(rocks, u, v, width) || overlaps(pieces, u, v, width)) continue;
       pieces.push({
         x: u, z: v, width, depth, height, yaw: tau * random(), shell,
         base: bedHeight(u, v) - height * (0.26 + random() * 0.28),
       });
     }
   }
+  gravelPocket(pieces);
   return pieces;
 }
 
@@ -165,18 +191,24 @@ export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048]) {
     const c = cos(yaw), s = sin(yaw);
     const tone = random();
     const ribs = 10 + Math.floor(5 * random());
-    const rows = shell ? 7 : 5;
-    const columns = shell ? ribs * 4 : 10;
+    const rows = shell ? 10 : width > 0.04 ? 9 : 5;
+    const columns = shell ? ribs * 4 : rows * 2;
+    const grey = 0.19 + 0.31 * tone;
+    const warmth = sin(tone * 13);
+    const amber = Math.max(0, 1 - 2 * tone);
+    const stone = [grey, grey * (0.91 - 0.07 * warmth), grey * (0.89 - 0.17 * warmth)];
     const start = next();
     function point(u, v) {
       if (shell) {
-        const angle = 1.95 * (u - 0.5);
-        const r = (0.088 + 0.91 * v) * (1 + 0.02 * cos(tau * ribs * u));
-        const dome = 0.13 + 0.77 * sin(2.95 * v) * (1 - angle * angle);
-        return [0.59 * r * sin(angle), dome + 0.076 * cos(tau * ribs * u), r * cos(angle) - 0.54];
+        const side = 2 * u - 1;
+        const angle = 1.2 * side;
+        const rib = cos(tau * ribs * u);
+        const r = (0.1 + 0.9 * v) * (1 + 0.016 * rib);
+        const dome = 0.17 + 0.75 * sin(3.05 * v) * (1 - side ** 4);
+        return [0.54 * r * sin(angle), dome + 0.052 * v * rib, r * cos(angle) - 0.52];
       }
       const a = u * tau;
-      const r = 0.5 * sin(Math.PI * v) * (1 + 0.075 * cos(3 * a + tone * 8) + 0.055 * sin(5 * a));
+      const r = 0.5 * sin(Math.PI * v) * (1 + 0.05 * cos(3 * a + tone * 8) + 0.03 * sin(5 * a));
       return [r * cos(a), 0.5 - 0.5 * cos(Math.PI * v), r * sin(a)];
     }
     for (let j = 0; j <= rows; j++) {
@@ -189,12 +221,11 @@ export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048]) {
           ((du[2] - d) * (dv[0] - a) - (du[0] - a) * (dv[2] - d)) / height,
           ((du[0] - a) * (dv[1] - b) - (du[1] - b) * (dv[0] - a)) / depth,
         ).map(n => -n) : unit(a / width, (b - 0.5) / height, d / depth);
-        const band = 0.92 + 0.08 * sin(22 * v + tone * 9) + 0.08 * cos(tau * ribs * u);
-        const grey = 0.2 + 0.43 * tone;
+        const band = 0.97 + 0.045 * sin(22 * v + tone * 9) + 0.04 * cos(tau * ribs * u);
         vertex(
           [x + c * a * width - s * d * depth, base + b * height, z + s * a * width + c * d * depth],
           [c * nx - s * nz, ny, s * nx + c * nz],
-          shell ? [band, band * (0.66 + tone * 0.25), band * 0.56] : [grey, grey * 0.91, grey * 0.83],
+          shell ? [band, band * (1 - 0.24 * amber), band * (1 - 0.49 * amber)] : stone,
           shell ? 2 : 1,
         );
         if (i < columns && j < rows) connect(start + j * (columns + 1) + i, columns + 1);

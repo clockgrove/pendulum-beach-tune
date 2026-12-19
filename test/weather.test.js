@@ -24,7 +24,7 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
-    const { day, dusk, grey, restored, early, later, motion, overhead, wind } = await page.evaluate(async () => {
+    const { day, dusk, grey, restored, early, later, motion, overhead, wind, photos } = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
       const canvas = document.querySelector("canvas");
@@ -100,6 +100,23 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         }
         return { bright, moved, dark };
       }
+      async function photographs() {
+        const adjusted = document.body.appendChild(canvas.cloneNode());
+        const photographer = await createRenderer(adjusted, "low", {
+          photography: { exposure: 1, balance: [0.25, 0.5, 1] },
+        });
+        async function compare(frozen) {
+          const view = { ...camera, seed, time: 12, clouds: "overcast", frozen };
+          async function sample(target, source) {
+            target.render(view);
+            copy.drawImage(source, 0, 0);
+            await target.done();
+            return { sky: patch(0, 0, 160, 26), beach: patch(0, 49, 25, 15) };
+          }
+          return { neutral: await sample(renderer, canvas), adjusted: await sample(photographer, adjusted) };
+        }
+        return [await compare(false), await compare(true)];
+      }
       async function windResponse() {
         // Keep the breaking waves, whitecaps and camera identical in the control.
         const baseline = document.body.appendChild(canvas.cloneNode());
@@ -149,9 +166,18 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         motion: await motion(),
         overhead: await overhead(),
         wind: await windResponse(),
+        photos: await photographs(),
       };
     });
 
+    for (const { neutral, adjusted } of photos) {
+      for (const region of ["sky", "beach"]) {
+        const [red, green, blue] = neutral[region];
+        assert.ok(adjusted[region][0] < red - 10, region + " loses one stop of red");
+        assert.equal(adjusted[region][1], green, region + " green balance cancels exposure");
+        assert.ok(adjusted[region][2] > blue + 10, region + " gains one stop of blue");
+      }
+    }
     assert.ok(overhead.bright > 500, "clouds brighten the downward view above clear water");
     assert.ok(overhead.dark > 3000, "darker sea remains visible between the clouds");
     assert.ok(overhead.moved > 100, "moving clouds reveal the sea below");

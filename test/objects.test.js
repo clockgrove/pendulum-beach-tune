@@ -99,6 +99,24 @@ test("shells and pebbles sit partly inside the sand along the walk", () => {
   }
 });
 
+test("the wrack pocket packs shells and gravel reproducibly without crowding their neighbours", () => {
+  assert.deepEqual(shoreGeometry([2048, 1024]).pieces, pieces);
+  const pocket = pieces.filter(p => ((p.x + 1.215) / 0.29) ** 2 + ((p.z - 5.02) / 0.48) ** 2 <= 1);
+  assert.ok(pocket.length <= 300);
+  assert.ok(pocket.filter(p => p.shell).length >= 20);
+  assert.ok(pocket.filter(p => !p.shell).length >= 130);
+  const footprint = pocket.reduce((area, p) => area + Math.PI * p.width * p.depth / 4, 0);
+  assert.ok(footprint > 0.5 * Math.PI * 0.29 * 0.48);
+  const neighbours = [...rocks, ...pieces];
+  for (const p of pocket) {
+    for (const other of neighbours) {
+      if (p === other) continue;
+      const distance = Math.hypot(p.x - other.x, p.z - other.z);
+      assert.ok(distance >= 0.54 * (p.width + Math.max(other.width, other.depth)));
+    }
+  }
+});
+
 test("every shell and pebble covers a sun texel above the sand receiver bias on both map sizes", () => {
   const [sx, sy, sz] = shadowDepth.sun;
   const horizontal = Math.hypot(sx, sz);

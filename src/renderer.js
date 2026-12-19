@@ -169,6 +169,10 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
   return textureSampleLevel(hdr, linear, uv, max(level, 1.0)).rgb;
 }
 
+override redGain: f32;
+override greenGain: f32;
+override blueGain: f32;
+
 @fragment fn display(point: ScreenPoint) -> @location(0) vec4f {
   let last = i32(textureNumLevels(hdr)) - 1;
   let mean = exp2(textureLoad(hdr, vec2i(0), last).a);
@@ -179,7 +183,8 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
             + 0.025 * glow(point.uv, scale + 4.0)
             + 0.045 * glow(point.uv, scale + 5.5)
             + 0.060 * glow(point.uv, scale + 7.0);
-  let x = max((base + bloom) * exposure, vec3f(0));
+  let gain = vec3f(redGain, greenGain, blueGain);
+  let x = max((base + bloom) * exposure * gain, vec3f(0));
   let film = x * (x + 0.06) / (x * (x + 0.33) + 0.09);
   let srgb = select(1.055 * pow(film, vec3f(1.0 / 2.4)) - 0.055,
                     12.92 * film, film <= vec3f(0.0031308));
@@ -188,7 +193,7 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
 }
 `;
 
-export async function createRenderer(canvas, requestedTier, { skipSea = false } = {}) {
+export async function createRenderer(canvas, requestedTier, { skipSea = false, photography = {} } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("No WebGPU adapter available");
   const tier = Object.hasOwn(tiers, requestedTier) ? requestedTier : autoTier(adapter);
@@ -230,6 +235,8 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
       depthStencil,
     });
   }
+  const { exposure = 0, balance = [1, 1, 1] } = photography;
+  const [redGain, greenGain, blueGain] = balance.map((gain) => gain * 2 ** exposure);
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
     pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
     device.createRenderPipelineAsync({
@@ -248,7 +255,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
-    pipeline(effects, "display", { format }),
+    pipeline(effects, "display", { format }, { constants: { redGain, greenGain, blueGain } }),
   ]);
   const uniform = device.createBuffer({
     size: 96,
