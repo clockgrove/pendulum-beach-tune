@@ -229,7 +229,13 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, width: f32, footprint: f32, 
   let grains = coarse.yz + dust.yz + transpose(turn) * (fine.yz + 0.6 * clumps.yz);
   let relief = ridge * gradient + 0.031 * drift.yz + 0.036 * meander.yz
              + 0.033 * small.yz + 0.098 * grains;
-  let slopes = -bed(hit).yz + (0.09 + 0.91 * dry) * relief;
+  // As the smaller wind detail disappears, retain irregular, broad variations
+  // in the dry sand instead of leaving the crossing bank waves in isolation.
+  let driftMap = field(hit * 0.12, footprint * 0.12);
+  let dune = field(turn * hit * 0.29 + 0.36 * driftMap.yz, footprint * 0.36);
+  let distant = vec2f(-grade, 0) + 0.034 * transpose(turn) * dune.yz + 0.017 * driftMap.yz;
+  let banks = mix(filteredBed(hit, footprint).yz, distant, dry * smoothstep(0.035, 0.56, footprint));
+  let slopes = -banks + (0.09 + 0.91 * dry) * relief;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
   let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
   let albedo = mix(vec3f(0.34, 0.236, 0.138), vec3f(0.105, 0.069, 0.046), wet);

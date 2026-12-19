@@ -20,11 +20,13 @@ const grade = ${grade};
 const bankHeight = ${amplitude.join(" + ")};
 
 // Height and its two horizontal derivatives.
-fn bed(p: vec2f) -> vec3f {
+fn filteredBed(p: vec2f, footprint: f32) -> vec3f {
   let plane = -grade * p.x;
-  let amplitude = vec4f(${amplitude});
   let kx = vec4f(${kx});
   let kz = vec4f(${kz});
+  // Apply the same Gaussian footprint as the smaller ripples to each bank frequency.
+  let span2 = (kx * kx + kz * kz) * (footprint * footprint);
+  let amplitude = vec4f(${amplitude}) * exp(-0.56 * span2);
   let phase = kx * p.x + kz * p.y + vec4f(${phase});
   let banks = dot(amplitude, sin(phase));
   let slopes = amplitude * cos(phase);
@@ -32,6 +34,10 @@ fn bed(p: vec2f) -> vec3f {
   let weight = plane * inv;
   let dx = -grade * (1.0 + banks * 0.04 * inv * inv * inv);
   return vec3f(plane, dx, 0) + weight * vec3f(banks, dot(slopes, kx), dot(slopes, kz));
+}
+
+fn bed(p: vec2f) -> vec3f {
+  return filteredBed(p, 0.0);
 }
 `;
 
