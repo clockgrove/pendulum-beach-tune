@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { shoreGeometry, vertexFloats } from "../src/objects.js";
 import { scans } from "../src/scans.js";
+import { shadowDepth } from "../src/scene.js";
 import { bedHeight, rocks } from "../src/shore.js";
 
 const { vertices, indices, pieces, contacts } = shoreGeometry();
@@ -99,7 +100,7 @@ test("shells and pebbles sit partly inside the sand along the walk", () => {
 });
 
 test("every shell and pebble covers a sun texel above the sand receiver bias on both map sizes", () => {
-  const [sx, sy, sz] = [0.340719, 0.087156, 0.936117];
+  const [sx, sy, sz] = shadowDepth.sun;
   const horizontal = Math.hypot(sx, sz);
   for (const [w, h] of [[2048, 1024], [4096, 2048]]) {
     const { vertices, indices, visibleIndexCount, pieces } = shoreGeometry([w, h]);

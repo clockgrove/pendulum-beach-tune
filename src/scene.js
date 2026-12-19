@@ -1,8 +1,17 @@
 import { contactScale } from "./objects.js";
 import { bedWGSL } from "./shore.js";
 
+// The last boulder's shadow reaches past -35 m along the sun axis.
+export const shadowDepth = {
+  sun: [0.340719, 0.087156, 0.936117],
+  near: 50,
+  far: -50,
+};
+
 export const sceneWGSL = /* wgsl */ `
-const sun = vec3f(0.340719, 0.087156, 0.936117);
+const sun = vec3f(${shadowDepth.sun});
+const shadowNear = ${shadowDepth.near}.0;
+const shadowSpan = shadowNear - (${shadowDepth.far}.0);
 const sunlight = vec3f(1.0, 0.48, 0.205);
 const pi = 3.14159265;
 
@@ -110,7 +119,7 @@ fn fresnel(cosine: f32) -> f32 {
 fn lightSpace(p: vec3f) -> vec3f {
   let right = normalize(vec3f(sun.z, 0, -sun.x));
   let up = cross(sun, right);
-  return vec3f(dot(p, right) / 16.0, (dot(p, up) + 0.5) / 4.0, (50.0 - dot(p, sun)) / 84.0);
+  return vec3f(dot(p, right) / 16.0, (dot(p, up) + 0.5) / 4.0, (shadowNear - dot(p, sun)) / shadowSpan);
 }
 
 @vertex fn shadowVertex(@location(0) p: vec3f) -> @builtin(position) vec4f {
@@ -132,7 +141,7 @@ fn visibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
     let offset = select(delta * 0.022, vec2f(0), i == 4);
     let blocker = textureLoad(shadows, vec2i((uv + offset * scale) * size), 0);
     if (blocker < q.z) {
-      gap += 84.0 * (q.z - blocker);
+      gap += shadowSpan * (q.z - blocker);
       hits += 1.0;
     }
   }
