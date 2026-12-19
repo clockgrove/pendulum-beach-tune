@@ -18,6 +18,7 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
+| `view=swash` | Start crouched on the sand looking along the moving edge of the wash. |
 | `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
 | `view=shore` | Stand and look along the beach with the sand in the foreground. |
 | `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
@@ -37,6 +38,17 @@ node scripts/gpu-capture.mjs --out shots --ready 'window.beachReady' \
   '/index.html?t=12&seed=8&tier=high&hud=0@1920x1080' \
   '/index.html?t=12&seed=8&tier=high&hud=0@390x844'
 ```
+
+## Read the swash
+
+After each `renderer.render(...)`, sound code can read `renderer.swash` without waiting for the GPU.
+The renderer advances the shallow water at 40 Hz using the scene time and uploads the same fields
+to the shaders. Repeated samples of a paused view reuse the grid.
+
+Read `depth` in metres, `vx` (seaward) and `vz` (alongshore) in m/s, and `breaking` from 0 to 1.
+For column `i` and row `j`, index each array at `j * width + i`. The cell centre is
+`(x0 + i * spacing, z0 + j * spacing)` in metres. Treat these arrays as read-only and copy
+any samples you need to keep. The renderer reuses them and moves the grid as you walk.
 
 ## Run locally
 
