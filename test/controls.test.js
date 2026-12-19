@@ -98,6 +98,18 @@ test("view=swash starts crouched inland looking along the waterline at any time"
   assert.equal(eye.toggleHeight(), true);
 });
 
+test("view=wash starts crouched looking down into the shallows at any time", () => {
+  const degree = Math.PI / 180;
+  const eye = new Camera(viewOptions("?view=wash&t=12").view);
+  assert.deepEqual(eye, new Camera(viewOptions("?view=wash").view));
+  assert.equal(eye.height, 0.2);
+  assert.equal(eye.offshore, 0.8);
+  assert.equal(eye.distance, 0);
+  assert.equal(eye.yaw, 90 * degree);
+  assert.equal(eye.pitch, -52 * degree);
+  assert.equal(eye.fov, 0);
+});
+
 test("looking around and crouching preserve the walking axis and position", () => {
   const eye = new Camera();
   const start = { ...eye };
