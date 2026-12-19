@@ -2,12 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { viewOptions } from "../src/controls.js";
 import { createSwash } from "../src/swash.js";
+import { at } from "./swash-helpers.js";
 
 const view = { ...viewOptions("?seed=wash"), distance: 0 };
-
-function at(s, x, z) {
-  return Math.round((z - s.z0) / s.spacing) * s.width + Math.round((x - s.x0) / s.spacing);
-}
 
 test("white water travels up the sand and outlasts the breaking front", () => {
   const s = createSwash();
