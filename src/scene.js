@@ -541,7 +541,8 @@ fn bedRay(ray: vec3f, normal: vec3f, depth: f32, slope: vec2f) -> vec3f {
 
 fn waterBody(bottom: vec3f, path: f32) -> vec3f {
   let transmission = exp(-path * vec3f(9.0, 5.5, 4.8));
-  let scatter = mix(vec3f(0.006, 0.018, 0.023), vec3f(0.006, 0.029, 0.047), smoothstep(0.06, 0.20, path));
+  let surf = mix(vec3f(0.006, 0.018, 0.023), vec3f(0.008, 0.117, 0.044), smoothstep(0.08, 0.14, path));
+  let scatter = mix(surf, vec3f(0.006, 0.029, 0.047), smoothstep(0.14, 0.25, path));
   return mix(scatter, bottom, transmission);
 }
 
