@@ -499,6 +499,14 @@ fn cellGap(p: vec2f) -> f32 {
   return sqrt(nearest.y) - sqrt(nearest.x);
 }
 
+fn strandCoverage(reach: vec2f, strength: f32, gap: f32, detail: f32, aa: f32) -> f32 {
+  if (strength == 0.0 || gap > 0.05 + aa) { return 0.0; }
+  let water = textureSampleLevel(flow, linear, gridUV(reach), 0);
+  let exposed = (1.0 - smoothstep(0.002, 0.003, water.x)) * smoothstep(-0.05, 0.0, water.y);
+  let radius = 0.006 + 0.032 * strength + detail;
+  return (1.0 - smoothstep(radius - aa, radius + aa, gap)) * smoothstep(0.0, 0.4, strength) * exposed;
+}
+
 fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,
          quality: f32, light: f32, contact: f32) -> vec3f {
   let uv = gridUV(hit);
@@ -526,19 +534,31 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let wet = max(cover, ground.y);
   if (cover == 0.0) {
     let beach = sand(ray, hit, p, wet, 0.0, width, footprint, quality, light) * (1.0 - 0.92 * contact);
-    // Only the strength drains away. The scallops and bubbles stay on the sand.
-    let gap = abs(hit.x - film.y + 0.08 * ruffle.x + 0.046 * ragged.x + 0.014 * froth.x);
-    if (film.z == 0.0 || gap > 0.05 + aa) { return beach; }
-    let atReach = textureSampleLevel(flow, linear, gridUV(vec2f(film.y, hit.y)), 0);
-    let exposed = (1.0 - smoothstep(0.002, 0.003, atReach.x)) * smoothstep(-0.05, 0.0, atReach.y);
+    if (film.z == 0.0) { return beach; }
+    // Adjacent rows can be on different washes. Blend their coverage, not
+    // their positions, or the new wash drags the old line over bare sand.
+    let row = clamp((hit.y - grid.y) / grid.z, 0.0, f32(textureDimensions(foam).y - 1u));
+    let a = textureLoad(foam, vec2i(0, i32(floor(row))), 0).yz;
+    let b = textureLoad(foam, vec2i(0, i32(ceil(row))), 0).yz;
+    let split = a.y == 0.0 || b.y == 0.0 || abs(a.x - b.x) > grid.z;
+    let reaches = select(vec2f(film.y), vec2f(a.x, b.x), split);
+    let gap = abs(hit.x - reaches + 0.08 * ruffle.x + 0.046 * ragged.x + 0.014 * froth.x);
+    if (min(gap.x, gap.y) > 0.05 + aa) { return beach; }
     let bead = field(p * 335.0, size * 335.0).x;
+    let detail = 0.019 * froth.x + 0.012 * bead;
+    var deposit: f32;
+    if (split) {
+      let lo = strandCoverage(vec2f(a.x, grid.y + floor(row) * grid.z), a.y, gap.x, detail, aa);
+      let hi = strandCoverage(vec2f(b.x, grid.y + ceil(row) * grid.z), b.y, gap.y, detail, aa);
+      deposit = mix(lo, hi, fract(row));
+    } else {
+      deposit = strandCoverage(vec2f(film.y, hit.y), film.z, gap.x, detail, aa);
+    }
     let fizz = field(p * 826.0 + 1.5 * bead, size * 826.0).x;
-    let radius = 0.006 + 0.032 * film.z + 0.019 * froth.x + 0.012 * bead;
-    let deposit = (1.0 - smoothstep(radius - aa, radius + aa, gap)) * smoothstep(0.0, 0.4, film.z);
     let bubbles = smoothstep(-0.36, -0.21, bead + 0.47 * fizz + 0.38 * froth.x);
     let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * 0.42)
               * max(0.17, 0.92 + froth.x * 0.42 + bead + fizz);
-    return mix(beach, white, deposit * bubbles * exposed * 0.03 / (0.03 + aa));
+    return mix(beach, white, deposit * bubbles * 0.03 / (0.03 + aa));
   }
 
   let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);

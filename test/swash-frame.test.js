@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-test("the renderer uploads the swash fields available to sound on each new tick", { timeout: 120_000 }, async () => {
+async function withBeach(run) {
   const browser = await chromium.launch({
     args: [
       "--enable-unsafe-webgpu",
@@ -24,6 +24,14 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
+    await run(page);
+  } finally {
+    await browser.close();
+  }
+}
+
+test("the renderer uploads the swash fields available to sound on each new tick", { timeout: 120_000 }, async () => {
+  await withBeach(async page => {
     const frames = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
@@ -87,7 +95,33 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       { z0: -8, moving: false },
       { z0: -4, moving: true },
     ]);
-  } finally {
-    await browser.close();
-  }
+  });
+});
+
+test("separate washes leave bare sand between their stranded lines", { timeout: 120_000 }, async () => {
+  await withBeach(async page => {
+    const changed = await page.evaluate(async () => {
+      const { createRenderer } = await import("/src/renderer.js");
+      const { viewOptions } = await import("/src/controls.js");
+      const canvas = document.querySelector("canvas");
+      const renderer = await createRenderer(canvas, "low");
+      const view = { ...viewOptions("?wind=6&seed=wash&t=19.35"), yaw: 0, pitch: -Math.PI / 2, height: 0.3, fov: 0.5 };
+      // At z = 4.5 the old line is still at -2.70 m on one row. The next
+      // row has a new wash, putting the average reach on bare sand at -1.68 m.
+      function patches() {
+        // Recentring the grid forces a fresh upload at the same tick.
+        renderer.swash.update({ ...view, distance: -1 });
+        return [-2.70, -1.68].map(offshore => {
+          renderer.render({ ...view, distance: 4.5, offshore });
+          return canvas.toDataURL();
+        });
+      }
+      const stranded = patches();
+      renderer.swash.strand.fill(0);
+      const bare = patches();
+      await renderer.done();
+      return stranded.map((image, i) => image !== bare[i]);
+    });
+    assert.deepEqual(changed, [true, false]);
+  });
 });
