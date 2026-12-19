@@ -53,6 +53,17 @@ struct ScreenPoint {
 }
 `;
 
+export const cameraBasisWGSL = /* wgsl */ `
+fn cameraBasis() -> mat3x3f {
+  let yaw = frame.camera.x;
+  let pitch = frame.camera.y;
+  let right = vec3f(cos(yaw), 0, -sin(yaw));
+  let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+  let up = cross(forward, right);
+  return mat3x3f(right, up, forward);
+}
+`;
+
 const trace = `
 ${weatherSceneWGSL}
 
@@ -76,16 +87,7 @@ fn hdrColor(rgb: vec3f) -> vec4f {
 fn cameraEye() -> vec3f {
   return vec3f(frame.wind.z, frame.camera.zw);
 }
-
-fn cameraBasis() -> mat3x3f {
-  let yaw = frame.camera.x;
-  let pitch = frame.camera.y;
-  let right = vec3f(cos(yaw), 0, -sin(yaw));
-  let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
-  let up = cross(forward, right);
-  return mat3x3f(right, up, forward);
-}
-
+${cameraBasisWGSL}
 struct Surface {
   @location(0) color: vec4f,
   @builtin(frag_depth) depth: f32,

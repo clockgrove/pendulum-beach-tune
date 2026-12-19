@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { cameraBasisWGSL } from "../src/renderer.js";
 import { sceneWGSL } from "../src/scene.js";
 import { studies } from "../src/studies.js";
 
@@ -78,7 +79,8 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
 
 const postcard = studies["postcard-golden-hour"].camera;
 const coastProbes = /* wgsl */ `
-struct Frame { wind: vec4f, settings: vec4f }
+${cameraBasisWGSL}
+struct Frame { camera: vec4f, wind: vec4f, settings: vec4f }
 var<private> frame: Frame;
 @group(0) @binding(0) var<storage, read_write> samples: array<vec4f>;
 
@@ -101,11 +103,10 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     eye = vec3f(${postcard.offshore}, ${postcard.height}, ${postcard.distance});
     let yaw = radians(f32(${postcard.yaw}));
     let pitch = radians(f32(${postcard.pitch}));
-    let right = vec3f(cos(yaw), 0, -sin(yaw));
-    let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+    frame.camera = vec4f(yaw, pitch, 0, 0);
     frame.settings.w = 2.0 * tan(radians(f32(${postcard.fov})) * 0.5) / 1080.0;
     let p = (vec2f(1766.5, 248.5) - vec2f(960, 540)) * frame.settings.w;
-    ray = normalize(mat3x3f(right, cross(forward, right), forward) * vec3f(p.x, -p.y, 1));
+    ray = normalize(cameraBasis() * vec3f(p.x, -p.y, 1));
   }
   var shore = shoreDistance(eye, ray);
   if (id.x == 2u || id.x == 3u) {
