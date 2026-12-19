@@ -2,10 +2,10 @@ import { bedHeight, rocks } from "./shore.js";
 
 const g = 9.81;
 const spacing = 0.2;
-const width = 80;
+const x0 = -14;
+const width = (10 - x0) / spacing;
 const height = 120;
 const size = width * height;
-const x0 = -6;
 const ticks = 40;
 const halfLength = height * spacing / 2;
 

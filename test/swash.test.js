@@ -63,6 +63,26 @@ test("water balances through run-up and backwash from residual swell to maximum 
   }
 });
 
+test("heavy surf passes the old inland cutoff and reverses before the rendering fade", () => {
+  const s = createSwash();
+  const storm = { ...view, wind: 25, direction: 300 };
+  s.update({ ...storm, time: 17 });
+  const rim = at(s, -6, 4);
+  assert.equal(edge(s, 4), -6);
+  assert.ok(s.vx[rim] < -0.2);
+  s.update({ ...storm, time: 19 });
+  assert.ok(s.depth[at(s, -6.2, 4)] > 0);
+  // localWeight in scene.js fades the outer 2.6 m of the texture.
+  for (let j = 0; j < s.height; j++) {
+    const start = j * s.width;
+    const first = s.depth.subarray(start, start + s.width).findIndex(h => h > 0);
+    assert.ok((first + 0.5) * s.spacing >= 2.6);
+  }
+  s.update({ ...storm, time: 21 });
+  assert.ok(s.vx[rim] > 0 && edge(s, 4) > -6);
+  checkBalance(s);
+});
+
 test("a breaking front spreads unevenly, stalls up the grade and drains to a wet film", () => {
   const s = createSwash();
   s.update({ ...view, time: 0 });
