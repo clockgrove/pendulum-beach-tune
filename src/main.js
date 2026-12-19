@@ -15,7 +15,7 @@ async function start() {
   const options = viewOptions(location.search);
   const { seed, wind, direction } = options;
   const renderer = await createRenderer(canvas, options.tier);
-  const camera = new Camera(options.sea);
+  const camera = new Camera(options.view);
   const frozen = options.time !== null;
   const timing = document.querySelector("#timing");
   const adapter = document.querySelector("#adapter");

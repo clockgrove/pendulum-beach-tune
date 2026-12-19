@@ -7,8 +7,21 @@
 | Playwright and Playwright Core | [Microsoft Playwright](https://github.com/microsoft/playwright) | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) | Browser tests |
 | Chromium Headless Shell | [Chromium](https://www.chromium.org/) | [BSD-3-Clause and third-party licences](https://chromium.googlesource.com/chromium/src/+/main/LICENSE) | Test browser |
 | SwiftShader | [SwiftShader](https://swiftshader.googlesource.com/SwiftShader/) | [Apache-2.0](https://swiftshader.googlesource.com/SwiftShader/+/HEAD/LICENSE.txt) | Software rendering in tests |
-| jpeg-js 0.4.4 | [Eugene Ware](https://github.com/eugeneware/jpeg-js) | [BSD-3-Clause](https://unpkg.com/jpeg-js@0.4.4/LICENSE) | Reference photo decoding |
+| jpeg-js 0.4.4 | [Eugene Ware](https://github.com/eugeneware/jpeg-js) | [BSD-3-Clause](https://unpkg.com/jpeg-js@0.4.4/LICENSE) | Reference photo and rock texture decoding |
+| glTF Transform Core 4.5.1 | [Don McCurdy and contributors](https://github.com/donmccurdy/glTF-Transform) | [MIT](https://unpkg.com/@gltf-transform/core@4.5.1/LICENSE.md) | Offline scan import |
+| meshoptimizer 1.3.0 | [Arseny Kapoulkine and contributors](https://github.com/zeux/meshoptimizer) | [MIT](https://unpkg.com/meshoptimizer@1.3.0/LICENSE.md) | Offline mesh simplification |
 | pngjs 7.0.0 | [Luke Page, original contributors and Kuba Niegowski](https://github.com/pngjs/pngjs) | [MIT](https://unpkg.com/pngjs@7.0.0/LICENSE) | Smoke test screenshots and frame comparisons |
+
+## Rock scans
+
+| Poly Haven model | Artists | Licence |
+|---|---|---|
+| [Boulder 01](https://polyhaven.com/a/boulder_01) | Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) |
+| [Namaqualand Boulder 02](https://polyhaven.com/a/namaqualand_boulder_02) | Greg Zaal (photography), Rico Cilliers (modelling) | [CC0 1.0](https://polyhaven.com/license) |
+
+For [the embedded meshes](src/scans.js), we welded coincident vertices, simplified each scan to
+4,000 triangles and sampled its 1K diffuse map at the surviving vertices. Each mesh fits a unit
+box with its longest horizontal dimension along the x axis.
 
 ## Reference photographs
 

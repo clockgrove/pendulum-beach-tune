@@ -9,6 +9,7 @@ export function viewOptions(search) {
   }
   const seconds = Number(query.get("t"));
   const tier = query.get("tier");
+  const view = query.get("view");
   const direction = number("direction", defaultDirection) % 360;
   let hash = 2166136261;
   for (const character of query.get("seed") ?? "8") {
@@ -18,8 +19,9 @@ export function viewOptions(search) {
     time: query.has("t") && Number.isFinite(Math.fround(seconds)) ? seconds : null,
     seed: (hash >>> 8) / 2 ** 24,
     tier: ["low", "medium", "high"].includes(tier) ? tier : undefined,
+    view,
     hud: query.get("hud") !== "0",
-    sea: query.get("view") === "sea",
+    sea: view === "sea",
     wind: Math.max(0, Math.min(25, number("wind", defaultWind))),
     direction: direction < 0 ? direction + 360 : direction,
   };
@@ -32,11 +34,20 @@ export class Camera {
   height = standing;
   distance = 0;
 
-  constructor(sea = false) {
+  constructor(view) {
+    const sea = view === "sea" || view === true;
     this.yaw = (sea ? 20 : 7) * degree;
     this.pitch = (sea ? -4 : -6) * degree;
     this.offshore = sea ? 6 : 0;
     this.fov = sea ? 22 * degree : 0;
+    if (view === "rock") {
+      this.yaw = 22 * degree;
+      this.distance = 0.85;
+      this.toggleHeight();
+    } else if (view === "shore") {
+      this.yaw = -8 * degree;
+      this.pitch = -14 * degree;
+    }
   }
 
   toggleHeight() {
@@ -66,8 +77,13 @@ export function bindControls(canvas, camera, invalidate) {
   const held = new Set();
   let drag = null;
   const crouch = document.querySelector("#crouch");
+  function updateHeightLabel() {
+    crouch.querySelector("span").textContent = camera.height === standing ? "Crouch" : "Stand";
+  }
+  updateHeightLabel();
   crouch.addEventListener("click", () => {
-    crouch.querySelector("span").textContent = camera.toggleHeight() ? "Crouch" : "Stand";
+    camera.toggleHeight();
+    updateHeightLabel();
     invalidate();
   });
 

@@ -1,4 +1,5 @@
 import { defaultDirection, defaultWind } from "./controls.js";
+import { contactSize, shoreGeometry, vertexFloats } from "./objects.js";
 import { sceneWGSL } from "./scene.js";
 
 const tiers = {
@@ -61,19 +62,62 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-@fragment fn trace(point: ScreenPoint) -> @location(0) vec4f {
+const nearClip = 0.02;
+
+fn hdrColor(rgb: vec3f) -> vec4f {
+  let luminance = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
+  return vec4f(rgb, log2(max(luminance, 0.0001)));
+}
+
+fn cameraEye() -> vec3f {
+  return vec3f(frame.wind.z, frame.camera.zw);
+}
+
+fn cameraBasis() -> mat3x3f {
   let yaw = frame.camera.x;
   let pitch = frame.camera.y;
-  let eye = vec3f(frame.wind.z, frame.camera.zw);
   let right = vec3f(cos(yaw), 0, -sin(yaw));
   let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
   let up = cross(forward, right);
+  return mat3x3f(right, up, forward);
+}
+
+struct Surface {
+  @location(0) color: vec4f,
+  @builtin(frag_depth) depth: f32,
+}
+
+@fragment fn trace(point: ScreenPoint) -> Surface {
+  let eye = cameraEye();
+  let basis = cameraBasis();
   let pixel = frame.settings.w;
   let p = (point.position.xy + frame.viewport.zw - 0.5 * frame.viewport.xy) * pixel;
-  let ray = normalize(forward + right * p.x - up * p.y);
-  let rgb = radiance(ray, eye, frame.settings.x, frame.settings.y, frame.settings.z, pixel);
-  let luminance = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
-  return vec4f(rgb, log2(max(luminance, 0.0001)));
+  let ray = normalize(basis * vec3f(p.x, -p.y, 1));
+  let distanceM = shoreDistance(eye, ray);
+  let rgb = radiance(ray, eye, distanceM, frame.settings.x, frame.settings.y, frame.settings.z, pixel);
+  return Surface(hdrColor(rgb), 1.0 - nearClip / (distanceM * dot(ray, basis[2])));
+}
+
+struct MeshPoint {
+  @builtin(position) position: vec4f,
+  @location(0) world: vec3f,
+  @location(1) normal: vec3f,
+  @location(2) color: vec3f,
+  @location(3) @interpolate(flat) kind: f32,
+}
+
+@vertex fn project(@location(0) world: vec3f, @location(1) normal: vec3f,
+                   @location(2) color: vec3f, @location(3) kind: f32) -> MeshPoint {
+  let p = transpose(cameraBasis()) * (world - cameraEye());
+  let jitter = frame.viewport.zw * vec2f(-1, 1);
+  let xy = 2.0 * (p.xy / frame.settings.w + jitter * p.z) / frame.viewport.xy;
+  return MeshPoint(vec4f(xy, p.z - nearClip, p.z), world, normal, color, kind);
+}
+
+@fragment fn material(point: MeshPoint) -> @location(0) vec4f {
+  let eye = cameraEye();
+  return hdrColor(objectColor(point.world, normalize(point.normal), point.color, point.kind,
+                              eye, frame.settings.w, frame.settings.z));
 }
 `;
 
@@ -157,16 +201,40 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
   const accumulation = device.createShaderModule({ code: vertex + temporal });
   const effects = device.createShaderModule({ code: vertex + post });
   const hdr = "rgba16float";
-  function pipeline(module, entryPoint, target, constants) {
+  const depthStencil = { format: "depth32float", depthWriteEnabled: true, depthCompare: "less-equal" };
+  const buffers = [{
+    arrayStride: 4 * vertexFloats,
+    attributes: [
+      { shaderLocation: 0, format: "float32x3", offset: 0 },
+      { shaderLocation: 1, format: "float32x3", offset: 12 },
+      { shaderLocation: 2, format: "float32x3", offset: 24 },
+      { shaderLocation: 3, format: "float32", offset: 36 },
+    ],
+  }];
+  function pipeline(module, entryPoint, target, { depthStencil, constants } = {}) {
     return device.createRenderPipelineAsync({
       label: entryPoint,
       layout: "auto",
       vertex: { module, entryPoint: "quad" },
       fragment: { module, entryPoint, targets: [target], constants },
+      depthStencil,
     });
   }
-  const [shade, resolve, highlights, reduce, display] = await Promise.all([
-    pipeline(scene, "trace", { format: hdr }, skipSea ? { skipSea: true } : undefined),
+  const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
+    pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
+    device.createRenderPipelineAsync({
+      label: "objects",
+      layout: "auto",
+      vertex: { module: scene, entryPoint: "project", buffers },
+      fragment: { module: scene, entryPoint: "material", targets: [{ format: hdr }] },
+      depthStencil,
+    }),
+    device.createRenderPipelineAsync({
+      label: "sunlight",
+      layout: "auto",
+      vertex: { module: scene, entryPoint: "shadowVertex", buffers },
+      depthStencil,
+    }),
     pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
@@ -187,9 +255,51 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
       entries: resources.map((resource, binding) => ({ binding, resource })),
     });
   }
-  const camera = bindings(shade, { buffer: uniform });
+  function upload(data, usage) {
+    const buffer = device.createBuffer({ size: data.byteLength, usage, mappedAtCreation: true });
+    new data.constructor(buffer.getMappedRange()).set(data);
+    buffer.unmap();
+    return buffer;
+  }
+  const shadowSize = quality === 0 ? [2048, 1024] : [4096, 2048];
+  const geometry = shoreGeometry(shadowSize);
+  const { visibleIndexCount } = geometry;
+  const vertices = upload(geometry.vertices, GPUBufferUsage.VERTEX);
+  const indices = upload(geometry.indices, GPUBufferUsage.INDEX);
+  function drawGeometry(pass, indexCount) {
+    pass.setVertexBuffer(0, vertices);
+    pass.setIndexBuffer(indices, "uint32");
+    pass.drawIndexed(indexCount);
+  }
 
-  let image, history, layers, prefixes, resolved, pyramid, output;
+  const shadow = device.createTexture({
+    size: shadowSize,
+    format: depthStencil.format,
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+  }).createView();
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [],
+    depthStencilAttachment: {
+      view: shadow, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "store",
+    },
+  });
+  pass.setPipeline(sunlight);
+  drawGeometry(pass, geometry.indices.length);
+  pass.end();
+  device.queue.submit([encoder.finish()]);
+
+  const compare = device.createSampler({ compare: "less-equal", minFilter: "linear", magFilter: "linear" });
+  const contacts = device.createTexture({
+    size: contactSize,
+    format: "r8unorm",
+    usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING,
+  });
+  device.queue.writeTexture({ texture: contacts }, geometry.contacts, { bytesPerRow: contactSize[0] }, contactSize);
+  const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), sampler);
+  const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare);
+
+  let image, history, depth, depthView, layers, prefixes, resolved, pyramid, output;
   let previous;
   let count = 0;
   let phase = 0;
@@ -205,6 +315,13 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     canvas.height = height;
     image?.destroy();
     history?.destroy();
+    depth?.destroy();
+    depth = device.createTexture({
+      size: [width, height],
+      format: depthStencil.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    depthView = depth.createView();
     history = device.createTexture({
       size: [width, height, samples],
       format: hdr,
@@ -305,7 +422,19 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
       pass.end();
     }
     // Replace the previous sample at this jitter offset so each phase keeps equal weight.
-    draw(shade, layers[phase], camera);
+    const beach = encoder.beginRenderPass({
+      colorAttachments: [{ view: layers[phase], loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }],
+      depthStencilAttachment: {
+        view: depthView, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "discard",
+      },
+    });
+    beach.setPipeline(shade);
+    beach.setBindGroup(0, camera);
+    beach.draw(3);
+    beach.setPipeline(objects);
+    beach.setBindGroup(0, objectCamera);
+    drawGeometry(beach, visibleIndexCount);
+    beach.end();
     phase = (phase + 1) % samples;
     count = Math.min(count + 1, samples);
     draw(resolve, resolved, prefixes[count - 1]);

@@ -40,7 +40,9 @@ test("only view=sea starts offshore with a narrow view toward the sun", () => {
   assert.equal(shore.fov, 0);
   assert.equal(viewOptions("").sea, false);
   assert.equal(viewOptions("?view=other").sea, false);
-  const eye = new Camera(viewOptions("?view=sea").sea);
+  const options = viewOptions("?view=sea");
+  const eye = new Camera(options.view);
+  assert.deepEqual(eye, new Camera(options.sea));
   assert.equal(eye.yaw, 20 * degree);
   assert.equal(eye.pitch, -4 * degree);
   assert.equal(eye.offshore, 6);
@@ -59,6 +61,26 @@ test("numeric and text seeds give repeatable GPU values independent of time", ()
     assert.equal(Math.fround(value), value);
     assert.notEqual(viewOptions(`?seed=${seed}1`).seed, value);
   }
+});
+
+test("view presets set repeatable starting poses and leave the camera movable", () => {
+  const start = (search) => new Camera(viewOptions(search).view);
+  const defaultView = new Camera();
+  assert.deepEqual(start(""), defaultView);
+  assert.deepEqual(start("?view=unknown"), defaultView);
+
+  const rock = start("?view=rock&t=12");
+  assert.equal(rock.height, 0.2);
+  assert.ok(rock.distance > 0 && rock.yaw > defaultView.yaw && rock.pitch < 0);
+  rock.toggleHeight();
+  assert.equal(rock.height, defaultView.height);
+  assert.equal(start("?view=rock").height, 0.2);
+
+  const shore = start("?view=shore");
+  assert.equal(shore.height, defaultView.height);
+  assert.ok(shore.yaw < 0 && shore.pitch < defaultView.pitch);
+  shore.step(new Set(["forward"]), 0.05);
+  assert.ok(shore.distance > start("?view=shore").distance);
 });
 
 test("looking around and crouching preserve the walking axis and position", () => {

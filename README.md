@@ -2,7 +2,8 @@
 
 [Visit the beach](https://clockgrove.github.io/pendulum-beach-tune/) in a WebGPU browser with
 graphics acceleration enabled. Start at the edge of the wash and look down the Malibu shoreline
-at golden hour. The sky, light, water and sand are generated on the GPU.
+at golden hour. The sky, light, water and sand are generated on the GPU. The beach slopes from dry,
+windblown sand to wet sand dotted with shells, pebbles and scanned boulders.
 [The brief](docs/BRIEF.md) describes the full scene we're building toward.
 
 Drag with a mouse or finger, or use the arrow keys to look around. Hold **W** or **S** or the
@@ -17,6 +18,8 @@ Try `wind=1`, `wind=6` and `wind=14` to compare calm, moderate and rough water.
 
 | Parameter | Effect |
 | --- | --- |
+| `view=rock` | Start crouched beside a boulder, 20 cm above the waterline. |
+| `view=shore` | Stand and look along the beach with the sand in the foreground. |
 | `t=12` | Freeze the scene at 12 seconds. Omit it for live animation and frame timing. |
 | `seed=8` | Use the same procedural detail. Any string works. |
 | `view=sea` | Start 6 m offshore facing the sun with a 22° vertical field of view. Omit for the shore. |
