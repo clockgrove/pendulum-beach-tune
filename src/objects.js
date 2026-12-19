@@ -100,40 +100,63 @@ export function shoreGeometry() {
     for (const i of mesh.indices) indices.push(start + i);
   }
 
-  // Anchor small colonies to the scan, with a fluted wall and recessed opening.
+  function barnacle(center, normal) {
+    const start = next();
+    const [nx, ny, nz] = normal;
+    const [tx, , tz] = unit(nz, 0, -nx);
+    const r = 0.005 + random() * 0.009;
+    const a = tau * random();
+    vertex(center.map((p, axis) => p + normal[axis] * r * 0.41), normal, [0.12, 0.08, 0.05], 3);
+    for (let i = 0; i <= 10; i++) {
+      const angle = tau * i / 10 + a;
+      const radial = [tx * cos(angle) + ny * tz * sin(angle), Math.hypot(nx, nz) * sin(angle),
+                      tz * cos(angle) - ny * tx * sin(angle)];
+      const flute = i % 2 ? 0.82 : 1;
+      const edge = start + 1 + i * 2;
+      const wall = radial.map((n, axis) => n + 0.54 * normal[axis]);
+      vertex(center.map((p, axis) => p + r * (flute * radial[axis] - 0.5 * normal[axis])),
+        wall, [0.43, 0.36, 0.29], 3);
+      vertex(center.map((p, axis) => p + r * flute * (0.51 * radial[axis] + 0.89 * normal[axis])),
+        normal, [flute, flute * 0.91, flute * 0.78], 3);
+      if (i < 10) {
+        connect(edge, 2);
+        indices.push(start, edge + 1, edge + 3);
+      }
+    }
+  }
+
   function colonies() {
-    const end = vertices.length;
-    for (let k = 0; k < end; k += vertexFloats) {
-      const [x, y, z, nx, ny, nz] = vertices.slice(k, k + 6);
-      if (x < -1.8 || Math.abs(z) > 12 || y < 0.023 || y > 0.23 || Math.abs(ny) > 0.91) continue;
-      if (random() > 0.093 || sin(17 * x + 5 * z) + cos(33 * y + 8 * x) < -0.15) continue;
-      const [tx, , tz] = unit(nz, 0, -nx);
-      const count = 2 + Math.floor(random() * 6);
-      for (let j = 0; j < count; j++) {
-        const start = next();
-        const r = 0.005 + random() * 0.009;
-        const a = j * 2.4 + x;
-        const u = 0.015 * Math.sqrt(j) * cos(a);
-        const v = 0.015 * Math.sqrt(j) * sin(a);
-        const center = [x + tx * u + ny * tz * v, y + Math.hypot(nx, nz) * v, z + tz * u - ny * tx * v];
-        const normal = [nx, ny, nz];
-        vertex(center.map((p, axis) => p + normal[axis] * r * 0.41), normal, [0.12, 0.08, 0.05], 3);
-        for (let i = 0; i <= 10; i++) {
-          const angle = tau * i / 10 + a;
-          const radial = [tx * cos(angle) + ny * tz * sin(angle), Math.hypot(nx, nz) * sin(angle),
-                          tz * cos(angle) - ny * tx * sin(angle)];
-          const flute = i % 2 ? 0.82 : 1;
-          const edge = start + 1 + i * 2;
-          const wall = radial.map((n, axis) => n + 0.54 * normal[axis]);
-          vertex(center.map((p, axis) => p + r * (flute * radial[axis] - 0.5 * normal[axis])),
-            wall, [0.43, 0.36, 0.29], 3);
-          vertex(center.map((p, axis) => p + r * flute * (0.51 * radial[axis] + 0.89 * normal[axis])),
-            normal, [flute, flute * 0.91, flute * 0.78], 3);
-          if (i < 10) {
-            connect(edge, 2);
-            indices.push(start, edge + 1, edge + 3);
-          }
-        }
+    const end = indices.length;
+    for (let i = 0; i < end; i += 3) {
+      const a = indices[i] * vertexFloats;
+      const b = indices[i + 1] * vertexFloats;
+      const c = indices[i + 2] * vertexFloats;
+      const low = Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
+      const high = Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
+      if (low > 0.23 || high < 0.023) continue;
+      const origin = vertices.slice(a, a + 3);
+      const ab = origin.map((p, k) => vertices[b + k] - p);
+      const ac = origin.map((p, k) => vertices[c + k] - p);
+      const cross = [
+        ab[1] * ac[2] - ab[2] * ac[1],
+        ab[2] * ac[0] - ab[0] * ac[2],
+        ab[0] * ac[1] - ab[1] * ac[0],
+      ];
+      const magnitude = Math.hypot(...cross);
+      if (!magnitude || Math.abs(cross[1]) > 0.91 * magnitude) continue;
+      const normal = cross.map(n => n / magnitude);
+      const area = magnitude / 2;
+      // Stochastic rounding keeps even the smallest scan faces in proportion.
+      const samples = Math.min(64, Math.floor(1250 * area + random()));
+      for (let j = 0; j < samples; j++) {
+        const u = Math.sqrt(random());
+        const v = random() * u;
+        const center = origin.map((p, k) => p + ab[k] * (u - v) + ac[k] * v);
+        const [x, y, z] = center;
+        if (x < -1.8 || y < 0.023 || y > 0.23 || y < bedHeight(x, z)) continue;
+        // Patches span face boundaries, but each foot stays on its own triangle.
+        const patch = sin(39 * x + 51 * z) + cos(65 * y - 23 * x) + sin(82 * x + 71 * y - 49 * z);
+        if (patch > 1.5) barnacle(center, normal);
       }
     }
   }

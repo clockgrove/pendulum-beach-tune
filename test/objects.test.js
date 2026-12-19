@@ -31,6 +31,60 @@ test("indexed shore mesh follows each oriented scan box and carries intertidal g
   assert.ok(contacts.some(value => value > 200));
 });
 
+test("barnacles straddle the scan surface along the intertidal band", () => {
+  const position = i => [vertices[i], vertices[i + 1], vertices[i + 2]];
+  const sub = (a, b) => a.map((x, k) => x - b[k]);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = ([x, y, z], [u, v, w]) => [y * w - z * v, z * u - x * w, x * v - y * u];
+
+  // Bin scan triangles along shore for the segment intersections below.
+  const faces = new Map();
+  let index = 0;
+  for (const rock of rocks) {
+    const end = index + scans[rock.scan].indices.length;
+    for (; index < end; index += 3) {
+      const a = position(indices[index] * vertexFloats);
+      const b = position(indices[index + 1] * vertexFloats);
+      const c = position(indices[index + 2] * vertexFloats);
+      if (Math.max(a[1], b[1], c[1]) < 0 || Math.min(a[1], b[1], c[1]) > 0.3) continue;
+      const face = { a, ab: sub(b, a), ac: sub(c, a), rock };
+      const min = Math.floor(10 * (Math.min(a[2], b[2], c[2]) - 0.02));
+      const max = Math.floor(10 * (Math.max(a[2], b[2], c[2]) + 0.02));
+      for (let z = min; z <= max; z++) {
+        if (!faces.has(z)) faces.set(z, []);
+        faces.get(z).push(face);
+      }
+    }
+  }
+
+  const counts = new Map();
+  for (let i = 0; i < vertices.length; i += vertexFloats) {
+    if (vertices[i + 9] !== 3) continue;
+    const opening = position(i);
+    const [x, y, z] = opening;
+    assert.ok(x >= -1.81 && y >= Math.max(0.013, bedHeight(x, z) - 0.01) && y <= 0.24);
+    const normal = position(i + 3);
+    const depth = dot(sub(opening, position(i + vertexFloats)), normal);
+    const hit = faces.get(Math.floor(10 * opening[2]))?.find(({ a, ab, ac }) => {
+      const offset = sub(opening, a);
+      const faceNormal = cross(ab, ac);
+      const area = dot(faceNormal, normal);
+      if (area <= 0) return false;
+      const u = dot(cross(offset, ac), normal) / area;
+      const v = dot(cross(ab, offset), normal) / area;
+      const distance = dot(faceNormal, offset) / area;
+      return u >= 0 && v >= 0 && u + v <= 1 && distance > 0 && distance < depth;
+    });
+    assert.ok(hit, `detached barnacle at ${opening}`);
+    counts.set(hit.rock, (counts.get(hit.rock) ?? 0) + 1);
+    i += 22 * vertexFloats; // Ten wall segments with a repeated seam, two vertices each.
+  }
+  assert.ok([...counts.keys()].some(rock => rock.z > 12));
+  assert.ok([...counts.keys()].some(rock => rock.z < -12));
+  const [large, , small] = rocks;
+  assert.ok(counts.get(large) > 4 * (counts.get(small) ?? 0));
+});
+
 test("shells and pebbles sit partly inside the sand along the walk", () => {
   for (const shell of [true, false]) {
     const group = pieces.filter(p => p.shell === shell);
