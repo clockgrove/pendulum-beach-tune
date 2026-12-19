@@ -256,6 +256,16 @@ fn localWeight(uv: vec2f) -> f32 {
   return smoothstep(0.2, 2.6, min(margin.x, margin.y));
 }
 
+fn strandline(z: f32) -> f32 {
+  let north = smoothstep(52.0, 341.0, z) * (1.0 - smoothstep(342.0, 485.0, z));
+  let south = smoothstep(99.0, 697.0, -z) * (1.0 - smoothstep(700.0, 950.0, -z));
+  return 54.0 * north + 112.0 * south;
+}
+
+fn swashWeight(p: vec2f) -> f32 {
+  return localWeight(gridUV(p)) * (1.0 - smoothstep(0.0, 2.0, strandline(p.y)));
+}
+
 fn waterLevel(p: vec2f) -> f32 {
   // Gather at the centre of the four texels. Hardware rounding near a
   // texel boundary otherwise selects a different cell from fract().
@@ -270,7 +280,7 @@ fn waterLevel(p: vec2f) -> f32 {
   let level = mix(vec4f(sandHeight), ground, wet) + depth;
   let f = fract(cell);
   let row = mix(level.wx, level.zy, f.x);
-  return mix(max(0.0, sandHeight), mix(row.x, row.y, f.y), localWeight(gridUV(p)));
+  return mix(max(0.0, sandHeight), mix(row.x, row.y, f.y), swashWeight(p));
 }
 
 // Hills rise from a narrow shelf. The northern terrace is cut more
@@ -313,24 +323,35 @@ fn relief(p: vec2f, width: f32, index: i32) -> f32 {
   return stackHeight(p, width, index);
 }
 
-fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+const beachSurface = -2;
+struct ShoreHit {
+  distanceM: f32,
+  landform: i32, // -1 for the bluff, otherwise an outcrop index or beachSurface.
+}
+
+fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> ShoreHit {
+  var nearest = ShoreHit(limit, beachSurface);
   let endX = eye.x + limit * ray.x;
-  if (min(eye.x, endX) >= -26.0 && max(eye.x, endX) <= 10.0) { return limit; }
+  if (min(eye.x, endX) >= -26.0 && max(eye.x, endX) <= 10.0) { return nearest; }
   let pixel = frame.settings.w;
-  var nearest = limit;
   // Only sample relief inside its projected footprint. Space the inland
   // samples geometrically to resolve the nearer cliff without tracing km of sea.
   for (var i = -1; i < 5; i++) {
     var start = 0.0;
-    var end = nearest;
+    var end = nearest.distanceM;
     var steps = 10;
     if (i < 0) {
-      if (ray.x >= 0.0) { continue; }
-      start = max(0.0, (eye.x + 26.0) / -ray.x);
+      end = min(end, 2400.0);
+      if (ray.x == 0.0) {
+        if (eye.x < -980.0 || eye.x > -26.0) { continue; }
+      } else {
+        let bounds = (vec2f(-980, -26) - eye.x) / ray.x;
+        start = max(start, min(bounds.x, bounds.y));
+        end = min(end, max(bounds.x, bounds.y));
+      }
       // Local sand banks can dip below the plane beneath the cliffs.
       let incidence = -ray.y - grade * ray.x;
       if (incidence > 0.0) { end = min(end, (eye.y + grade * eye.x) / incidence); }
-      end = min(min(end, 2400.0), (eye.x + 980.0) / -ray.x);
       steps = 22;
     } else {
       let rock = outcrops[i];
@@ -348,11 +369,13 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
     }
     if (start >= end) { continue; }
     var lo = start;
+    var growth = 0.0;
+    if (i < 0) { growth = pow(1.0 + (end - start) / 26.0, 1.0 / f32(steps)) - 1.0; }
     for (var j = 1; j <= steps; j++) {
       var hi = mix(start, end, f32(j) / f32(steps));
       if (i < 0) {
-        hi = min(end, lo + (26.0 + (lo - start) * -ray.x) * 0.18 / -ray.x);
         if (ray.y > 0.0 && eye.y + lo * ray.y > 190.0) { break; }
+        if (j < steps) { hi = min(end, lo + (26.0 + lo - start) * growth); }
       }
       let p = eye + hi * ray;
       if (p.y + 0.001 < relief(p.xz, hi * pixel, i)) {
@@ -361,7 +384,7 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
           let q = eye + t * ray;
           if (q.y + 0.001 < relief(q.xz, t * pixel, i)) { hi = t; } else { lo = t; }
         }
-        nearest = hi;
+        nearest = ShoreHit(hi, i);
         break;
       }
       if (hi >= end) { break; }
@@ -371,7 +394,7 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
   return nearest;
 }
 
-fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
+fn shoreDistance(eye: vec3f, ray: vec3f) -> ShoreHit {
   let beach = localDistance(eye, ray);
   return coastDistance(eye, ray, beach);
 }
@@ -876,15 +899,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   return mix(sandColor, mix(clear, white, coverage), cover);
 }
 
-fn cliffColor(p: vec3f, width: f32, quality: f32) -> vec3f {
-  var index = -1;
-  if (p.x > 0.0) {
-    for (var i = 0; i < 5; i++) {
-      let rock = outcrops[i];
-      let q = (p.xz - rock.xy) / rock.zw;
-      if (dot(q, q) < 1.0) { index = i; break; }
-    }
-  }
+fn cliffColor(p: vec3f, width: f32, quality: f32, index: i32) -> vec3f {
   let step = vec2f(max(0.06, width), 0);
   let slope = vec2f(relief(p.xz - step, width, index) - relief(p.xz + step, width, index),
                     relief(p.xz - step.yx, width, index) - relief(p.xz + step.yx, width, index));
@@ -904,19 +919,14 @@ fn cliffColor(p: vec3f, width: f32, quality: f32) -> vec3f {
   return albedo * (fill + sunlight * direct);
 }
 
-fn strandline(z: f32) -> f32 {
-  let north = smoothstep(52.0, 341.0, z) * (1.0 - smoothstep(342.0, 485.0, z));
-  let south = smoothstep(99.0, 697.0, -z) * (1.0 - smoothstep(700.0, 950.0, -z));
-  return 54.0 * north + 112.0 * south;
-}
-
-fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
+fn radiance(ray: vec3f, eye: vec3f, shore: ShoreHit, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
   let offset = seed * seedScale;
+  let distanceM = shore.distanceM;
   if (distanceM >= 1e9) { return sky(eye, ray, quality, pixel, offset); }
 
   let surface = eye + ray * distanceM;
-  if ((surface.x < -25.0 || surface.x > 10.0) && distanceM < beachDistance(eye, ray)) {
-    return aerial(cliffColor(surface, distanceM * pixel, quality), ray, distanceM, eye, quality);
+  if (shore.landform != beachSurface) {
+    return aerial(cliffColor(surface, distanceM * pixel, quality, shore.landform), ray, distanceM, eye, quality);
   }
   let incidence = eye.y / distanceM;
   let hit = eye.xz + ray.xz * min(distanceM, 2000.0);
@@ -928,7 +938,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   let border = min(uv, 1.0 - uv);
   let contact = textureSampleLevel(contacts, linear, uv, 0).r * smoothstep(0.0, 0.012, min(border.x, border.y));
   let spit = strandline(hit.y);
-  let weight = localWeight(gridUV(hit)) * (1.0 - smoothstep(0.0, 2.0, spit));
+  let weight = swashWeight(hit);
   var local = vec3f(0);
   if (weight > 0.0) {
     local = sheet(ray, hit, p, time, width, footprint, quality, light, contact);
