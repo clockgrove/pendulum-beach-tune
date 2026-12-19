@@ -1,3 +1,4 @@
+import { defaultDirection, defaultWind } from "./controls.js";
 import { sceneWGSL } from "./scene.js";
 
 const tiers = {
@@ -56,13 +57,14 @@ struct Frame {
   camera: vec4f,
   viewport: vec4f,
   settings: vec4f,
+  wind: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
 @fragment fn trace(point: ScreenPoint) -> @location(0) vec4f {
   let yaw = frame.camera.x;
   let pitch = frame.camera.y;
-  let eye = vec3f(0, frame.camera.zw);
+  let eye = vec3f(frame.wind.z, frame.camera.zw);
   let right = vec3f(cos(yaw), 0, -sin(yaw));
   let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
   let up = cross(forward, right);
@@ -132,7 +134,7 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
 }
 `;
 
-export async function createRenderer(canvas, requestedTier) {
+export async function createRenderer(canvas, requestedTier, { skipSea = false } = {}) {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) throw new Error("No WebGPU adapter available");
   const tier = Object.hasOwn(tiers, requestedTier) ? requestedTier : autoTier(adapter);
@@ -155,23 +157,23 @@ export async function createRenderer(canvas, requestedTier) {
   const accumulation = device.createShaderModule({ code: vertex + temporal });
   const effects = device.createShaderModule({ code: vertex + post });
   const hdr = "rgba16float";
-  function pipeline(module, entryPoint, target) {
+  function pipeline(module, entryPoint, target, constants) {
     return device.createRenderPipelineAsync({
       label: entryPoint,
       layout: "auto",
       vertex: { module, entryPoint: "quad" },
-      fragment: { module, entryPoint, targets: [target] },
+      fragment: { module, entryPoint, targets: [target], constants },
     });
   }
   const [shade, resolve, highlights, reduce, display] = await Promise.all([
-    pipeline(scene, "trace", { format: hdr }),
+    pipeline(scene, "trace", { format: hdr }, skipSea ? { skipSea: true } : undefined),
     pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
     pipeline(effects, "display", { format }),
   ]);
   const uniform = device.createBuffer({
-    size: 48,
+    size: 64,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const sampler = device.createSampler({
@@ -236,10 +238,21 @@ export async function createRenderer(canvas, requestedTier) {
     previous = undefined;
   }
 
-  function render({ yaw, pitch, height, distance, time, seed }) {
+  function render({
+    yaw,
+    pitch,
+    height,
+    distance,
+    time,
+    seed,
+    offshore = 0,
+    fov = 0,
+    wind = defaultWind,
+    direction = defaultDirection,
+  }) {
     if (failure) throw failure;
     resize();
-    const pose = [yaw, pitch, height, distance, seed];
+    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;
       previous = pose;
@@ -247,8 +260,10 @@ export async function createRenderer(canvas, requestedTier) {
     const [dx, dy] = jitter[phase];
     const w = image.width,
       h = image.height;
-    // Keep at least 36 degrees across so the sun stays in the portrait frame.
-    const pixel = Math.max((2 * Math.tan(Math.PI / 6)) / h, (2 * Math.tan(Math.PI / 10)) / w);
+    // The shore view needs at least 36 degrees across to keep the sun in portrait.
+    const pixel = fov
+      ? (2 * Math.tan(fov / 2)) / h
+      : Math.max((2 * Math.tan(Math.PI / 6)) / h, (2 * Math.tan(Math.PI / 10)) / w);
     device.queue.writeBuffer(
       uniform,
       0,
@@ -265,6 +280,10 @@ export async function createRenderer(canvas, requestedTier) {
         seed,
         quality,
         pixel,
+        wind,
+        direction * (Math.PI / 180),
+        offshore,
+        fov,
       ]),
     );
 
@@ -302,5 +321,12 @@ export async function createRenderer(canvas, requestedTier) {
 
   const info = adapter.info;
   const name = info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(" ");
-  return { adapter: name || "WebGPU", tier, samples, render, done };
+  return {
+    adapter: name || "WebGPU",
+    isFallbackAdapter: info?.isFallbackAdapter,
+    tier,
+    samples,
+    render,
+    done,
+  };
 }

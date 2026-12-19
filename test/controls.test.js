@@ -15,6 +15,42 @@ test("time zero freezes, omitted or invalid time stays live, and only known tier
   assert.equal(viewOptions("?tier=ultra").tier, undefined);
 });
 
+test("wind speed is bounded and direction wraps in degrees", () => {
+  for (const search of ["", "?wind=&direction=", "?wind=NaN&direction=Infinity"]) {
+    const options = viewOptions(search);
+    assert.equal(options.wind, 6);
+    assert.equal(options.direction, 250);
+  }
+  const calm = viewOptions("?wind=0&direction=0");
+  assert.equal(calm.wind, 0);
+  assert.equal(calm.direction, 0);
+  assert.equal(viewOptions("?wind=3.5").wind, 3.5);
+  assert.equal(viewOptions("?wind=-1").wind, 0);
+  assert.equal(viewOptions("?wind=30").wind, 25);
+  assert.equal(viewOptions("?direction=-90").direction, 270);
+  assert.equal(viewOptions("?direction=405").direction, 45);
+});
+
+test("only view=sea starts offshore with a narrow view toward the sun", () => {
+  const degree = Math.PI / 180;
+  const shore = new Camera();
+  assert.equal(shore.yaw, 7 * degree);
+  assert.equal(shore.pitch, -6 * degree);
+  assert.equal(shore.offshore, 0);
+  assert.equal(shore.fov, 0);
+  assert.equal(viewOptions("").sea, false);
+  assert.equal(viewOptions("?view=other").sea, false);
+  const eye = new Camera(viewOptions("?view=sea").sea);
+  assert.equal(eye.yaw, 20 * degree);
+  assert.equal(eye.pitch, -4 * degree);
+  assert.equal(eye.offshore, 6);
+  assert.equal(eye.fov, 22 * degree);
+  assert.equal(eye.height, shore.height);
+  eye.step(new Set(["KeyW"]), 0.05);
+  assert.ok(eye.distance > 0);
+  assert.equal(eye.offshore, 6);
+});
+
 test("numeric and text seeds give repeatable GPU values independent of time", () => {
   for (const seed of ["0", "8", "malibu"]) {
     const value = viewOptions(`?seed=${seed}`).seed;

@@ -144,53 +144,153 @@ fn sand(ray: vec3f, p: vec2f, wet: f32, width: f32, footprint: f32, quality: f32
   return color;
 }
 
-fn swell(p: vec2f, ray: vec3f, width: f32, k: vec2f, time: f32) -> vec2f {
-  let frequency = length(k);
-  let projected = dot(k, ray.xz);
-  // Integrate a spread of wave directions even when a crest points at the eye.
-  let phaseWidth = width * sqrt(dot(k,k) + (projected * projected + 0.24 * dot(k,k)) / max(0.000001, ray.y * ray.y));
-  let phase = dot(k, p) + time * sqrt(9.81 * frequency);
-  let band = 1.0 - smoothstep(0.7, 3.1, phaseWidth);
-  return band * (cos(phase) + 0.16 * cos(2.0 * phase)) * k / frequency;
+override skipSea: bool = false;
+
+// Four deep-water waves in wind coordinates. A small second harmonic
+// sharpens their crests while keeping the troughs round.
+struct Waves {
+  kx: vec4f,
+  kz: vec4f,
+  amplitude: vec4f,
+  phase: vec4f,
 }
 
-fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, width: f32, footprint: f32, pixel: f32, quality: f32) -> vec3f {
-  let current = vec2f(0.12, 0.044) * time;
-  let swellGroup = field(p * vec2f(0.12, 0.19) + current, footprint * 0.17);
-  let drift = field(p * vec2f(0.38, 0.68) + current, footprint * 0.56);
-  let chop = field(p * 1.4 + current, footprint * 1.4);
-  let q = p + vec2f(0.92, 0.64) * swellGroup.x + 0.42 * drift.x + 0.15 * chop.x;
-  var slopes = 0.055 * swell(q, ray, width, vec2f(2.68, 1.75), time)
-             + 0.047 * swell(q, ray, width, vec2f(1.75, 5.68), time)
-             + 0.035 * swell(q, ray, width, vec2f(6.26, -3.29), time)
-             + 0.026 * swell(q, ray, width, vec2f(4.15, 14.08), time);
-  let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
-  slopes = slopes * (0.81 + 0.58 * drift.x) + 0.047 * swellGroup.yz + 0.072 * drift.yz
-          + 0.094 * chop.yz
-          + 0.095 * field(q * 5.2 + current * 2.4, footprint * 5.2).yz
-          + 0.082 * field(turn * q * 13.5 + current * 3.2, footprint * 13.5).yz
-          + 0.067 * field(q * 33.0 + current * 4.0, footprint * 33.0).yz;
-  if (quality > 0.0) {
-    slopes += 0.042 * field(turn * q * 79.0 + current * 4.8, footprint * 79.0).yz;
+fn waves(p: vec2f, time: f32, footprint: f32, k: vec4f, angle: vec4f, amplitude: vec4f) -> Waves {
+  let kx = k * cos(angle);
+  let kz = k * sin(angle);
+  let phase = kx * p.x + kz * p.y - time * sqrt(9.81 * k);
+  let band = 1.0 - smoothstep(vec4f(0.65), vec4f(2.8), footprint * k);
+  return Waves(kx, kz, amplitude * band, phase);
+}
+
+fn heightAt(w: Waves, phase: vec4f) -> f32 {
+  let c = cos(phase);
+  return dot(w.amplitude, c + 0.12 * (2.0 * c * c - 1.0));
+}
+
+fn gradientAt(w: Waves, phase: vec4f) -> vec2f {
+  let d = -w.amplitude * sin(phase) * (1.0 + 0.48 * cos(phase));
+  return vec2f(dot(w.kx, d), dot(w.kz, d));
+}
+
+// March from the highest possible crest to the lowest trough. Bracket
+// the first crossing so nearer crests can hide the surface behind them.
+fn waveHit(a: Waves, b: Waves, ray: vec2f, extent: f32) -> f32 {
+  if (extent <= 0.0 || dot(ray, ray) == 0.0) { return 0.0; }
+  let da = a.kx * ray.x + a.kz * ray.y;
+  let db = b.kx * ray.x + b.kz * ray.y;
+  let steps = clamp(ceil(2.5 * extent * length(ray)), 3.0, 24.0);
+  var near = extent;
+  var far = -extent;
+  var above = extent - heightAt(a, a.phase - da * extent) - heightAt(b, b.phase - db * extent);
+  var below = 0.0;
+  for (var i = 1; i <= 24; i++) {
+    far = extent * (1.0 - 2.0 * f32(i) / steps);
+    below = far - heightAt(a, a.phase - da * far) - heightAt(b, b.phase - db * far);
+    if (below <= 0.0 || f32(i) >= steps) { break; }
+    near = far;
+    above = below;
   }
-  // Below the geometric resolution limit, vary the distribution of reflecting
-  // facets in angular space. Compress it radially for foreshortened wavelets.
-  let scale = 1.0 / (1.0 - 2.8 * ray.y);
-  let projected = ray.xz * scale;
-  let driftRate = current * 1.8 + 0.22 * drift.x;
-  let coarse = field(projected * 112.0 + driftRate, 285.0 * pixel * scale * scale);
-  let fine = field(projected * 264.0 + driftRate * 1.6, 560.0 * pixel * scale * scale);
-  let ripples = 0.084 * coarse.yz + 0.067 * fine.yz;
-  slopes += ripples * smoothstep(0.006, 0.11, footprint);
+  for (var i = 0; i < 3; i++) {
+    let h = mix(near, far, clamp(above / max(above - below, 0.000001), 0.15, 0.85));
+    let d = h - heightAt(a, a.phase - da * h) - heightAt(b, b.phase - db * h);
+    if (d > 0.0) {
+      near = h;
+      above = d;
+    } else {
+      far = h;
+      below = d;
+    }
+  }
+  return mix(near, far, above / max(above - below, 0.000001));
+}
+
+fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, pixel: f32, quality: f32) -> vec3f {
+  let wind = vec2f(sin(frame.wind.y), cos(frame.wind.y));
+  let basis = mat2x2f(wind, vec2f(-wind.y, wind.x));
+  let q = transpose(basis) * p;
+  let down = max(0.001, -ray.y);
+  let travel = transpose(basis) * ray.xz / down;
+  let strength = 2.0 * frame.wind.x / (14.0 + frame.wind.x);
   let depth = smoothstep(-0.15, 2.8, edge);
-  let n = normalize(vec3f(slopes.x * depth, 1.0, slopes.y * depth));
-  let roughness = 0.042 + 0.059 * smoothstep(0.01, 0.42, footprint);
-  let water = vec3f(0.009, 0.026, 0.035) * (1.0 + 1.6 * n.z);
+  let resolved = smoothstep(0.005, 0.029, down);
+  let lift = (0.11 + 0.89 * strength) * smoothstep(0.3, 6.0, edge) * resolved;
+  let a = waves(q, time, footprint, vec4f(0.37, 0.59, 0.83, 1.13),
+                vec4f(0.31, -0.49, 0.04, 0.78), vec4f(0.185, 0.106, 0.089, 0.058));
+  let b = waves(q, time, footprint, vec4f(1.41, 1.76, 2.29, 2.82),
+                vec4f(-0.21, 0.47, -0.94, 0.17), vec4f(0.043, 0.038, 0.029, 0.018));
+  // Keep the height envelope below a crouching eye and inside the strand.
+  let bound = dot(a.amplitude + b.amplitude, vec4f(1.12));
+  let clearance = min(eyeHeight, max(0.0, edge) * down / max(0.001, abs(ray.x)));
+  let scale = min(lift, 0.8 * clearance / max(bound, 0.001));
+  let h = waveHit(a, b, travel * scale, bound);
+  let shift = travel * (h * scale);
+  let longSlope = gradientAt(a, a.phase - a.kx * shift.x - a.kz * shift.y);
+  let shortSlope = gradientAt(b, b.phase - b.kx * shift.x - b.kz * shift.y);
+  let swell = basis * (longSlope + shortSlope) * scale;
+
+
+  // Advect shorter waves with the swell's orbital motion. Increase their
+  // sampling rate on faces turned towards the eye.
+  let point = q - shift + scale * (1.6 * longSlope + 0.52 * shortSlope);
+  let span = footprint * down / max(down, down + dot(swell, ray.xz));
+  let drift = vec2f(-time, 0.0);
+  let chop = field(point * vec2f(1.1, 0.72) + drift * 1.4, span);
+  let ripple = point + vec2f(0.29, -0.14) * chop.x;
+  let c = waves(ripple, time, span, vec4f(3.83, 5.7, 8.96, 13.65),
+                vec4f(-0.54, 0.89, 0.24, -1.22), vec4f(0.015, 0.011, 0.006, 0.0031));
+  let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
+  var fine = gradientAt(c, c.phase) + 0.116 * chop.yz
+           + 0.148 * field(ripple * vec2f(3.6, 2.1) + drift * 2.6, 3.2 * span).yz
+           + 0.115 * field(turn * ripple * 9.4 + drift * 4.1, 8.5 * span).yz
+           + 0.098 * field(ripple * 23.7 + drift * 6.2, 19.0 * span).yz;
+  if (quality > 0.0) {
+    fine += 0.086 * field(turn * ripple * 63.0 + drift * 9.8, 48.0 * span).yz;
+  }
+
+  // When a pixel spans many ripples, sample the distribution of facets
+  // in world directions. Radial compression foreshortens the reflections.
+  let radiusScale = 1.0 / (1.0 + 3.5 * down);
+  let projected = ray.xz * radiusScale;
+  let angularWidth = pixel * 3.5 * radiusScale * radiusScale;
+  let driftRate = wind * (0.26 + 0.42 * strength) * time;
+  let group = field(projected * 123.0 - driftRate, 123.0 * angularWidth);
+  let shiftRate = 0.42 * group.x + 0.17 * chop.x;
+  let flecks = field(turn * (projected * 297.0 - 1.9 * driftRate) + shiftRate, 297.0 * angularWidth);
+  let grain = field(projected * 558.0 - 2.7 * driftRate + shiftRate + 0.24 * flecks.x, 558.0 * angularWidth);
+  let distant = smoothstep(0.003, 0.14, span);
+  let facets = 0.245 * group.yz + 0.2 * (transpose(turn) * flecks.yz) + 0.15 * grain.yz;
+  let crossRay = vec2f(ray.z, -ray.x);
+  let spread = facets + 0.7 * crossRay * dot(facets, crossRay);
+  let ripples = basis * fine * resolved + spread * (0.19 + 0.81 * distant);
+  let slope = swell + ripples * (0.035 + strength) * depth;
+  let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
+  let face = dot(swell + 0.45 * basis * fine * strength * resolved, sun.xz);
+  let transmitted = smoothstep(0.04, 0.2, face) * smoothstep(-0.09, 0.18, h)
+                  * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz))
+                  * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
+  let deep = vec3f(0.0041, 0.0057, 0.0063) + vec3f(0.0, 0.004, 0.014) * smoothstep(0.0, 0.2, down);
+  let body = deep * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
+  let water = body + vec3f(0.009, 0.045, 0.02) * transmitted;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
-  let body = mix(bottom, water, depth);
-  let reflected = reflection(ray, n, roughness, quality);
-  let brokenLight = 1.0 + depth * (0.52 * fine.x + 0.33 * coarse.x);
-  return body + reflected * brokenLight * mix(0.94, 0.41, depth);
+
+  let reflected = reflect(ray, normal);
+  let skyRay = normalize(vec3f(reflected.x, max(0.045, reflected.y), reflected.z));
+  let environment = atmosphere(skyRay, 5 + i32(quality));
+  let viewCos = max(0.0, -dot(normal, ray));
+  let visible = smoothstep(-0.045, 0.12, reflected.y);
+  let skyTint = mix(vec3f(0.94), vec3f(0.044, 0.035, 0.025), depth);
+  let skyLight = environment * fresnel(viewCos) * visible * skyTint;
+
+  // The specular half vector gives the slope a facet needs to reflect
+  // the sun. Fold unresolved slope variance into the solar reflection.
+  let required = (ray.xz - sun.xz) / (sun.y + down);
+  let error = slope - required;
+  let roughness = 0.009 + strength * (0.024 + 0.065 * distant);
+  let variance = roughness * roughness;
+  let specular = exp(-dot(error, error) / variance) * 0.00132 / (variance * (0.15 + viewCos));
+  let glitter = 9.0 * specular / (9.0 + specular) * smoothstep(0.0, 0.005, -ray.y);
+  return mix(bottom, water, depth) + skyLight + vec3f(1.0, 0.24, 0.02) * glitter;
 }
 
 fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
@@ -218,8 +318,8 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
     let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
     color = sand(ray, p, wet, width, footprint, quality);
   }
-  if (cover > 0.0) {
-    color = mix(color, sea(ray, p, time, edge, width, footprint, pixel, quality), cover);
+  if (cover > 0.0 && !skipSea) {
+    color = mix(color, sea(ray, p, time, edge, eye.y, footprint, pixel, quality), cover);
   }
   if (abs(edge) < 0.65) {
     let bubbles = field(p * 118.0, width * 118.0).x;
@@ -232,7 +332,8 @@ fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f
   }
   let spread = 0.13 * max(0.0, distanceM - 12.0);
   let land = 1.0 - smoothstep(-1.5 - spread, spread, hit.x);
-  let mist = 1.0 - exp(-distanceM * mix(0.0035, 0.021, land));
+  let seaMist = 0.19 * (1.0 - exp(-distanceM * 0.003));
+  let mist = mix(seaMist, 1.0 - exp(-distanceM * 0.021), land);
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
   var haze = vec3f(0.034, 0.037, 0.045) + vec3f(0.115, 0.044, 0.015) * glow;
   if (land > 0.0 && distanceM > 32.0) {
