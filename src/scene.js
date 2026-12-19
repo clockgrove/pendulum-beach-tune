@@ -269,7 +269,8 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let transmitted = smoothstep(0.04, 0.2, face) * smoothstep(-0.09, 0.18, h)
                   * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz))
                   * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
-  let body = vec3f(0.0036, 0.0051, 0.0063) * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
+  let deep = vec3f(0.0041, 0.0057, 0.0063) + vec3f(0.0, 0.004, 0.014) * smoothstep(0.0, 0.2, down);
+  let body = deep * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
   let water = body + vec3f(0.009, 0.045, 0.02) * transmitted;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
