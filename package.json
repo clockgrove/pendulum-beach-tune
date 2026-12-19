@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "pretest": "node -e \"if (process.env.GITHUB_ACTIONS) require('node:child_process').execSync('playwright install --only-shell chromium', { stdio: 'inherit' })\"",
-    "test": "node --test"
+    "test": "node --test --test-concurrency=1"
   },
   "dependencies": {
     "jpeg-js": "0.4.4",
