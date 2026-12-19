@@ -66,7 +66,7 @@ function contact(map, { x, z, width, depth, yaw }) {
 
 export const vertexFloats = 10;
 
-export function shoreGeometry() {
+export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048]) {
   const vertices = [];
   const indices = [];
   const random = randomSequence();
@@ -206,5 +206,24 @@ export function shoreGeometry() {
   colonies();
   for (const piece of pieces) debris(piece);
   for (const item of [...rocks, ...pieces]) contact(contacts, item);
-  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices), pieces, contacts };
+  const visibleIndexCount = indices.length;
+  // A tiny silhouette can fall between samples, or below the receiver bias.
+  // Give its core just over one texel on each axis in the sun pass only.
+  // At the fixed sun azimuth, world X projects to 0.94 of its length.
+  const halfWidth = 0.6 * 32 / mapWidth;
+  const rise = 9 / mapHeight + 1.25 * 8 / mapHeight;
+  for (const { x, z } of pieces) {
+    const y = bedHeight(x, z);
+    const start = next();
+    for (const h of [y, y + rise]) {
+      for (const u of [x - halfWidth, x + halfWidth]) {
+        vertex([u, h, z], [0, 0, 1], [0, 0, 0], 1);
+      }
+    }
+    connect(start, 2);
+  }
+  return {
+    vertices: new Float32Array(vertices), indices: new Uint32Array(indices),
+    visibleIndexCount, pieces, contacts,
+  };
 }

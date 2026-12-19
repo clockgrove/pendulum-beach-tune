@@ -255,18 +255,19 @@ export async function createRenderer(canvas, requestedTier) {
     buffer.unmap();
     return buffer;
   }
-  const geometry = shoreGeometry();
+  const shadowSize = quality === 0 ? [2048, 1024] : [4096, 2048];
+  const geometry = shoreGeometry(shadowSize);
+  const { visibleIndexCount } = geometry;
   const vertices = upload(geometry.vertices, GPUBufferUsage.VERTEX);
   const indices = upload(geometry.indices, GPUBufferUsage.INDEX);
-  const indexCount = geometry.indices.length;
-  function drawGeometry(pass) {
+  function drawGeometry(pass, indexCount) {
     pass.setVertexBuffer(0, vertices);
     pass.setIndexBuffer(indices, "uint32");
     pass.drawIndexed(indexCount);
   }
 
   const shadow = device.createTexture({
-    size: quality === 0 ? [2048, 1024] : [4096, 2048],
+    size: shadowSize,
     format: depthStencil.format,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }).createView();
@@ -278,7 +279,7 @@ export async function createRenderer(canvas, requestedTier) {
     },
   });
   pass.setPipeline(sunlight);
-  drawGeometry(pass);
+  drawGeometry(pass, geometry.indices.length);
   pass.end();
   device.queue.submit([encoder.finish()]);
 
@@ -409,7 +410,7 @@ export async function createRenderer(canvas, requestedTier) {
     beach.draw(3);
     beach.setPipeline(objects);
     beach.setBindGroup(0, objectCamera);
-    drawGeometry(beach);
+    drawGeometry(beach, visibleIndexCount);
     beach.end();
     phase = (phase + 1) % samples;
     count = Math.min(count + 1, samples);

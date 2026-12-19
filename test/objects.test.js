@@ -97,3 +97,34 @@ test("shells and pebbles sit partly inside the sand along the walk", () => {
     }
   }
 });
+
+test("every shell and pebble covers a sun texel above the sand receiver bias on both map sizes", () => {
+  const [sx, sy, sz] = [0.340719, 0.087156, 0.936117];
+  const horizontal = Math.hypot(sx, sz);
+  for (const [w, h] of [[2048, 1024], [4096, 2048]]) {
+    const { vertices, indices, visibleIndexCount, pieces } = shoreGeometry([w, h]);
+    assert.equal(indices.length - visibleIndexCount, 6 * pieces.length);
+    const project = (x, y, z) => [
+      (0.5 + (x * sz - z * sx) / horizontal / 32) * w,
+      (0.5 - (horizontal * y - sy * (sx * x + sz * z) / horizontal + 0.5) / 8) * h,
+    ];
+    for (const [i, { x, z }] of pieces.entries()) {
+      const [u, v] = project(x, bedHeight(x, z) + 9 / h, z);
+      // Nearest column and first row strictly above the biased receiver.
+      const column = Math.floor(u) + 0.5;
+      const row = Math.ceil(v - 0.5) - 0.5;
+      assert.ok(column >= 0 && column < w && row >= 0 && row < h);
+      const corner = j => {
+        const k = indices[visibleIndexCount + 6 * i + j] * vertexFloats;
+        return project(vertices[k], vertices[k + 1], vertices[k + 2]);
+      };
+      const covered = [0, 3].some(j => {
+        const a = corner(j), b = corner(j + 1), c = corner(j + 2);
+        const edge = ([u, v], [s, t]) => (column - u) * (t - v) - (row - v) * (s - u);
+        const sides = [edge(a, b), edge(b, c), edge(c, a)];
+        return sides.every(n => n >= 0) || sides.every(n => n <= 0);
+      });
+      assert.ok(covered, `no directional shadow at ${x},${z} on ${w}×${h}`);
+    }
+  }
+});
