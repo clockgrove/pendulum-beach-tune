@@ -1,5 +1,7 @@
+import { createBeachAudio } from "./audio.js";
 import { bindControls, Camera, viewOptions } from "./controls.js";
 import { createRenderer } from "./renderer.js";
+import { soundSources } from "./sound-sources.js";
 
 window.beachReady = false;
 
@@ -10,12 +12,92 @@ function showError(error) {
   console.error(error);
 }
 
+function bindSound(canvas, camera, { wind, direction, hud }) {
+  const button = document.querySelector("#sound");
+  let context;
+  let audio;
+  let sources;
+  let muted = true;
+
+  function showState() {
+    button.setAttribute("aria-pressed", String(!muted));
+    button.title = muted ? "Enable sound (M)" : "Mute sound (M)";
+  }
+
+  function failed(error) {
+    console.warn("Beach audio unavailable", error);
+    context?.close().catch(() => {});
+    context = audio = null;
+    muted = true;
+    showState();
+  }
+
+  function toggle() {
+    try {
+      context ??= new AudioContext();
+      if (muted && context.state !== "running") {
+        const starting = context;
+        context.resume().catch((error) => {
+          if (context === starting) failed(error);
+        });
+      }
+      if (!audio) {
+        audio = createBeachAudio(context);
+        if (sources) audio.update(sources, camera);
+      }
+      muted = !muted;
+      audio.setMuted(muted);
+      showState();
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  if (hud) {
+    window.addEventListener("click", (event) => {
+      if (event.isTrusted && (!audio || button.contains(event.target))) toggle();
+    });
+  } else {
+    // Pointer capture can produce a click even after a camera drag.
+    let press;
+    canvas.addEventListener("pointerdown", (event) => {
+      press = event.isPrimary && event.button === 0 ? event : null;
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (press?.pointerId !== event.pointerId) return;
+      if (Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) > 5) press = null;
+    });
+    canvas.addEventListener("pointercancel", () => {
+      press = null;
+    });
+    canvas.addEventListener("pointerup", (event) => {
+      if (press?.pointerId !== event.pointerId) return;
+      press = null;
+      if (event.isTrusted) toggle();
+    });
+  }
+  window.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.code === "KeyM") toggle();
+  });
+
+  return (swash) => {
+    try {
+      sources = soundSources(swash, camera, wind, direction);
+      audio?.update(sources, camera);
+    } catch (error) {
+      failed(error);
+    }
+  };
+}
+
 async function start() {
   const canvas = document.querySelector("canvas");
   const options = viewOptions(location.search);
   const { seed, wind, direction } = options;
-  const renderer = await createRenderer(canvas, options.tier);
   const camera = new Camera(options.view);
+  const updateSound = bindSound(canvas, camera, options);
+  const renderer = await createRenderer(canvas, options.tier);
   const frozen = options.time !== null;
   const timing = document.querySelector("#timing");
   const adapter = document.querySelector("#adapter");
@@ -47,6 +129,7 @@ async function start() {
       previous = now;
       const time = options.time ?? Math.max(0, now - startedAt) / 1000;
       renderer.render({ ...camera, time, seed, wind, direction, frozen });
+      updateSound(renderer.swash);
       if (remaining) remaining--;
       await renderer.done();
 
