@@ -1,21 +1,58 @@
 # Beach look references
 
-Six photographs of real sandy beaches, the bar for the scene's look. Each file was re-encoded to JPEG at 1280 px on the long side, quality 82, with all metadata removed. The licence of each source applies to its file; credit as shown.
+These photographs illustrate [the beach in the brief](../docs/BRIEF.md). Point Dume gives the Malibu
+coastline. The other views isolate details of surf, sand, light and weather on real beaches and open water.
+Use the filename without `.jpg` to find a view in the [measured look spec](../docs/LOOK.md).
+Each file retains the licence shown. Follow the title to the original file page on Wikimedia Commons.
 
-| File | Role | Title (Commons) | Author | Licence | Source |
-|---|---|---|---|---|---|
-| `postcard-golden-hour.jpg` | Raised view along the shore at golden hour | Rhossili Sunset | Sm01792 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Rhossili_Sunset.jpg |
-| `swash-foam.jpg` | Swash running up sand | Wave Receding on the Sand | Alabama Extension (ACES, Justin Miller) | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Wave_Receding_on_the_Sand.jpg |
-| `wet-sand-sheen.jpg` | Glossy wet sand mirroring the sky | Reflections of clouds on wet sand | בר | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Reflections_of_clouds_on_wet_sand.jpg |
-| `dry-sand-ripples.jpg` | Dry wind ripples lit by a low sun | Carpinteria State Beach (15806142661) | Tony Webster | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Carpinteria_State_Beach_(15806142661).jpg |
-| `open-sea-glitter.jpg` | Open sea toward a low sun, glitter path | Norderney, Strand, Sonnenuntergang -- 2025 -- 9089 | Dietmar Rabich | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Norderney,_Strand,_Sonnenuntergang_--_2025_--_9089.jpg |
-| `sky-golden-hour.jpg` | Sky gradient over the sea at sunset | Sunset in Jazan | MrJoker07 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Sunset_in_Jazan.jpg |
+| File | What to compare | Source | Author | Licence |
+|---|---|---|---|---|
+| [malibu-coast.jpg](malibu-coast.jpg) | Point Dume from above, with a curving strand, cliffs and scattered clouds | [Point Dume Malibu scattered clouds](https://commons.wikimedia.org/wiki/File:Point_Dume_Malibu_scattered_clouds.jpg) | Cecily Breeding (Cecilybreeding) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [postcard-golden-hour.jpg](postcard-golden-hour.jpg) | Raised view along the shore at golden hour, with parallel bands of surf | [Rhossili Sunset](https://commons.wikimedia.org/wiki/File:Rhossili_Sunset.jpg) | Sm01792 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [swash-eye.jpg](swash-eye.jpg) | Standing at the wash edge, looking along the beach into the low sun | [Sunset rolling waves](https://commons.wikimedia.org/wiki/File:Sunset_rolling_waves.jpg) | Mingiki | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [swash-foam.jpg](swash-foam.jpg) | Foam lace on sand and the scalloped rim of the swash | [Wave Receding on the Sand](https://commons.wikimedia.org/wiki/File:Wave_Receding_on_the_Sand.jpg) | Alabama Extension (ACES, Justin Miller) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [sand-caustics.jpg](sand-caustics.jpg) | A net of light over sand ripples visible through clear shallow water | [Caustics Shallow Water Pic1](https://commons.wikimedia.org/wiki/File:Caustics_Shallow_Water_Pic1.png) | Peacelovedeathmetal2 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [wet-sand-sheen.jpg](wet-sand-sheen.jpg) | Backwash leaving glossy sand that mirrors the sky beside duller sand | [Reflections of clouds on wet sand](https://commons.wikimedia.org/wiki/File:Reflections_of_clouds_on_wet_sand.jpg) | בר | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [dry-sand-ripples.jpg](dry-sand-ripples.jpg) | Dry wind ripples and long shadows in raking light | [Carpinteria State Beach (15806142661)](https://commons.wikimedia.org/wiki/File:Carpinteria_State_Beach_(15806142661).jpg) | Tony Webster | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| [shells-pebbles.jpg](shells-pebbles.jpg) | Striped shells, pebbles and their shadows among coarse grains at Paignton | [Pebbles and Shells, Paignton Beach](https://commons.wikimedia.org/wiki/File:Pebbles_and_Shells,_Paignton_Beach.jpg) | Partonez | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [wet-rocks.jpg](wet-rocks.jpg) | Dark wet rock at the waterline and water washing around it at sunset | [Waves crashing on rocks at bay shore at sunset (7611313822)](https://commons.wikimedia.org/wiki/File:Waves_crashing_on_rocks_at_bay_shore_at_sunset_(7611313822).jpg) | D Coetzee from San Mateo, CA, USA | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [rock-life.jpg](rock-life.jpg) | Bands of spiral wrack and barnacles on exposed rock at low tide in Maine | [Fucus spiralis (spiral wrack) & barnacles at low tide (Bar Harbor, Mt. Desert Island, Maine, USA) 1](https://commons.wikimedia.org/wiki/File:Fucus_spiralis_(spiral_wrack)_%26_barnacles_at_low_tide_(Bar_Harbor,_Mt._Desert_Island,_Maine,_USA)_1.jpg) | James St. John | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| [open-sea-glitter.jpg](open-sea-glitter.jpg) | A path of glitter over the open sea toward the low sun | [Norderney, Strand, Sonnenuntergang -- 2025 -- 9089](https://commons.wikimedia.org/wiki/File:Norderney,_Strand,_Sonnenuntergang_--_2025_--_9089.jpg) | Dietmar Rabich | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [lit-swell.jpg](lit-swell.jpg) | Low sunlight through successive crests out at sea | [Sunset reflected in the sea's waves (Unsplash)](https://commons.wikimedia.org/wiki/File:Sunset_reflected_in_the_sea%27s_waves_(Unsplash).jpg) | Austin Neill arstyy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [wave-face.jpg](wave-face.jpg) | Green light through a steep wave face and white spray at the lip | [Waveface](https://commons.wikimedia.org/wiki/File:Waveface.jpg) | Mats Stafseng Einarsen | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [sky-golden-hour.jpg](sky-golden-hour.jpg) | Sunset gradient and the darkening sea near dusk | [Sunset in Jazan](https://commons.wikimedia.org/wiki/File:Sunset_in_Jazan.jpg) | MrJoker07 | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [cloud-shadows.jpg](cloud-shadows.jpg) | Scattered cumulus and patches of shade on the sea seen from above | [Cloud shadows on the sea](https://commons.wikimedia.org/wiki/File:Cloud_shadows_on_the_sea.jpg) | Joi | [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/) |
+| [overcast.jpg](overcast.jpg) | Soft grey winter light on the sea and wet shore at McClure’s Beach, California | [McCluresBeach](https://commons.wikimedia.org/wiki/File:McCluresBeach.jpg) | Stephen Lea (Seglea on English Wikipedia) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [windy-sea.jpg](windy-sea.jpg) | Heavy surf and windblown spray at A Lanzada Beach, Galicia, Spain | [Sangenjo, La Lanzada 07](https://commons.wikimedia.org/wiki/File:Sangenjo,_La_Lanzada_07.jpg) | LBM1948 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
-Places: Rhossili Bay, Gower, Wales (Atlantic / Bristol Channel); Alabama Gulf coast; a Mediterranean beach in Israel; Carpinteria, California (Pacific); Norderney, Germany (North Sea); Jazan, Saudi Arabia (Red Sea).
+## Framing and edits
 
-## What each one shows
+- The six files in the field notes below were re-encoded as JPEGs at quality 82 with a 1280 px long side
+  and all metadata removed. In that order, the locations are Rhossili Bay,
+  Gower, Wales (Atlantic / Bristol Channel), the Alabama Gulf coast, a Mediterranean beach in Israel,
+  Carpinteria, California (Pacific), Norderney, Germany (North Sea) and Jazan, Saudi Arabia (Red Sea).
+- `overcast` is the original 400 × 300 JPEG with EXIF intact. Use it for broad tones and reflections.
+  We use the migrated CC BY-SA 3.0 option. We also chose CC BY-SA 3.0 for `wave-face`.
+- The remaining ten photographs keep the full frame. We scaled the originals to a 1280 px long side with
+  Lanczos filtering and encoded JPEGs with FFmpeg (`-q:v 2`, source metadata removed). This includes
+  converting `sand-caustics` from PNG. [Joi’s original photograph](https://www.flickr.com/photos/joi/3148310859/)
+  for `cloud-shadows` went from 5535 × 3690 to 1280 × 853 and `windy-sea` from 4288 × 2848 to 1280 × 850.
 
-The hex values are region averages measured from the re-encoded files.
+## Reading the views
+
+The perspective in `swash-eye` suggests standing eye height at the edge of the wash. The exact camera
+height is unknown. Look down into `sand-caustics` for the detail visible through the water. Use
+`wet-rocks` for the contrast between water and stone. Motion blur softens the moving water in that exposure.
+
+Pair the warm backlit crests in `lit-swell` with the closer view of green transmission in `wave-face`,
+taken in brighter daylight. In `cloud-shadows`, compare the brightness of shaded and sunlit water.
+The aerial perspective changes the apparent size and spacing of the clouds compared with a shore view.
+Stills cannot establish the speed of the wash, the sound of the break or how the light changes over time.
+
+## Field notes on the original six photographs
+
+The hex values below are region averages measured from the re-encoded files. Physical sizes and angles
+are visual estimates. The look spec gives the repeatable measurements in image coordinates.
 
 - **postcard-golden-hour**: The camera stands on a grassy bluff about 50 to 80 m up and looks along a long beach that curves from the lower left toward the middle distance. The sun is just out of frame on the left. It blows the left edge of the sky to white (#fffffd), which falls off to peach at the horizon (#f8c69f) and to a clear blue-grey (#8493b2) at the top right. The sky is cloudless. The sea is a flat, slightly warm grey (#88837e) and shows no glitter at this angle. The surf zone is a band of 4 to 6 thin, parallel white foam lines along the shore. At this distance each foam line is only 1 to 3 px wide. The beach is a narrow, uniform, matte tan-mauve band in shade (#6b5550), with no visible texture. The far headland and the foreground grass are much darker, and the grass tips catch warm rim light.
 - **swash-foam**: The camera looks down at about 45° on a single sheet of water running up a fine, pale tan sand beach under overcast, shadowless light. The foam is near-white with a slight blue cast (#bbbcc5). It forms a lace of irregular holes, each 2 to 15 cm across, through which the brown-grey water (#6c6a64) and the sand below show. The leading edge of the uprush is a continuous white rim 2 to 5 cm wide, finely bubbly, with a scalloped, wavy outline. Just behind the rim, the sand under the very thin water film is visible and only slightly darker than the wet sand beyond it (#94857c). The water further back is translucent greenish-brown, with small ripples and no specular sparkle.
