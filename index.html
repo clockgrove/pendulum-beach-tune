@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#252527" />
+    <title>Malibu · Golden hour</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./src/style.css" />
+    <script type="module" src="./src/main.js"></script>
+  </head>
+  <body>
+    <canvas
+      aria-label="Malibu beach at golden hour. Drag or use arrow keys to look around. Walk with W and S. Press C to crouch or stand."
+    ></canvas>
+    <div id="hud" hidden>
+      <aside aria-label="Rendering performance">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 13h5l3-9 4 16 3-10 2 3h3" />
+        </svg>
+        <span id="timing">— FPS · — ms</span>
+        <span id="tier" aria-label="Quality tier"></span>
+        <span id="adapter"></span>
+      </aside>
+      <div id="controls" role="group" aria-label="Beach controls">
+        <span id="look" title="Drag or use the arrow keys">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3" />
+          </svg>
+          Drag to look
+        </span>
+        <span id="walk">
+          <button
+            id="forward"
+            data-walk
+            aria-label="Walk forward"
+            aria-keyshortcuts="W"
+            title="Walk forward (W)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7" /></svg>
+            <kbd>W</kbd>
+          </button>
+          <button
+            id="backward"
+            data-walk
+            aria-label="Walk backward"
+            aria-keyshortcuts="S"
+            title="Walk backward (S)"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m-7-7 7 7 7-7" /></svg>
+            <kbd>S</kbd>
+          </button>
+          Walk
+        </span>
+        <button id="crouch" aria-keyshortcuts="C">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 3h14M5 21h14M12 7v10m-5-5 5 5 5-5" />
+          </svg>
+          <kbd>C</kbd>
+          <span>Crouch</span>
+        </button>
+      </div>
+    </div>
+    <main id="error" role="alert" hidden>
+      <h1>WebGPU unavailable</h1>
+      <p>
+        To view the beach, open this page over HTTPS or localhost in a WebGPU browser with graphics
+        acceleration enabled.
+      </p>
+    </main>
+  </body>
+</html>

@@ -2,11 +2,17 @@
   "name": "the-beach",
   "private": true,
   "license": "MIT",
+  "type": "module",
   "scripts": {
+    "pretest": "node -e \"if (process.env.GITHUB_ACTIONS) require('node:child_process').execSync('playwright install --only-shell chromium', { stdio: 'inherit' })\"",
     "test": "node --test"
   },
   "dependencies": {
     "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0",
     "pngjs": "7.0.0"
   }
 }
