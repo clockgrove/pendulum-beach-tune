@@ -497,10 +497,12 @@ fn shadeSand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool
   // continuous surface film has drained from the higher ripples.
   let damp = select(wet, smoothstep(0.0, 0.76, wet), local);
   let exposed = select(0.0, 1.0 - cover, local);
-  let contrast = 1.0 - 0.78 * damp * exposed;
+  // Repeated runs of the wash flatten wind crests even after the sand dries.
+  let worn = dry * smoothstep(-5.6, -1.25, hit.x - strandline(hit.y));
+  let contrast = (1.0 - 0.78 * damp * exposed) * (1.0 - 0.35 * worn);
   // Grains on the lee face lie in the shadow of the crest. Let their
   // colour vary without turning each grain back towards the low sun.
-  let relief = (1.0 + 1.1 * dry) * ridge * gradient
+  let relief = (1.0 + 1.1 * dry) * (1.0 - 0.82 * worn) * ridge * gradient
              + (1.0 - 0.55 * dry) * (0.031 * drift.yz + 0.036 * meander.yz + 0.033 * small.yz)
              + mix(0.098, 0.016, dry) * contrast * grains;
   // As the smaller wind detail disappears, retain irregular, broad variations
@@ -1059,13 +1061,17 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
   let width = pixel * distanceM * inverseSqrt(max(0.12, abs(dot(ray, normal))));
   let seam = mineral(p * 6.3, width * 6.3);
   let cracks = mineral(p * 24.0, width * 24.0);
-  let chip = mineral(p * 74.0, width * 74.0);
-  let grit = mineral(p * 202.0, width * 202.0);
-  let grain = mineral(p * 527.0, width * 527.0);
+  let debris = kind > 0.5 && kind < 2.5;
+  let shell = debris && kind > 1.5;
+  let scale = select(1.0, 3.0, debris);
+  let chip = mineral(p * (74.0 * scale), width * (74.0 * scale));
+  let grit = mineral(p * (202.0 * scale), width * (202.0 * scale));
+  let grain = mineral(p * (527.0 * scale), width * (527.0 * scale));
   let flecks = 0.74 * chip.x + 1.18 * grit.x + 1.35 * grain.x;
   let slope = 0.63 * cracks.yzw + chip.yzw + grit.yzw + grain.yzw;
   let tangent = slope - normal * dot(normal, slope);
-  let n = normalize(normal + tangent * select(0.095, 0.21, kind < 0.5));
+  let roughness = select(0.095, 0.21, kind < 0.5);
+  let n = normalize(normal + tangent * select(roughness, select(0.055, 0.014, shell), debris));
   let tide = p.y + 0.082 * seam.x + 0.04 * cracks.x + 0.023 * chip.x + 0.009 * grit.x;
   let exposure = smoothstep(-2.4, -0.2, p.x);
   var wet = exposure * (1.0 - smoothstep(0.12, 0.25, tide));
@@ -1095,7 +1101,8 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
   } else {
     albedo = mix(albedo, vec3f(0.88, 0.82, 0.74), 0.52 * smoothstep(0.13, 0.58, color.r));
   }
-  let texture = max(0.17, 1.0 + 0.52 * cracks.x + 1.02 * flecks);
+  let contrast = select(1.0, select(0.38, 0.08, shell), debris);
+  let texture = max(0.17, 1.0 + contrast * (0.52 * cracks.x + 1.02 * flecks));
   let light = visibility(p, normal, quality);
   let skyLight = ambient(vec3f(0.245, 0.274, 0.335)) * (0.63 + 0.37 * n.y);
   let direct = 3.4 * sunlight * light * max(0.0, dot(n, sun));
