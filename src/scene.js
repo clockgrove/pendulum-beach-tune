@@ -1,5 +1,6 @@
 import { contactScale } from "./objects.js";
 import { bedWGSL } from "./shore.js";
+import { sprayWGSL } from "./spray.js";
 import { sunDirection, weatherWGSL } from "./weather.js";
 
 // The last boulder's shadow reaches past -35 m along the sun axis.
@@ -352,14 +353,16 @@ struct Waves {
   kz: vec4f,
   amplitude: vec4f,
   phase: vec4f,
+  frequency: vec4f,
 }
 
 fn waves(p: vec2f, time: f32, footprint: f32, k: vec4f, angle: vec4f, amplitude: vec4f) -> Waves {
   let kx = k * cos(angle);
   let kz = k * sin(angle);
-  let phase = kx * p.x + kz * p.y - time * sqrt(9.81 * k);
+  let frequency = sqrt(9.81 * k);
+  let phase = kx * p.x + kz * p.y - time * frequency;
   let band = 1.0 - smoothstep(vec4f(0.65), vec4f(2.8), footprint * k);
-  return Waves(kx, kz, amplitude * band, phase);
+  return Waves(kx, kz, amplitude * band, phase, frequency);
 }
 
 fn heightAt(w: Waves, phase: vec4f) -> f32 {
@@ -403,6 +406,16 @@ fn waveHit(a: Waves, b: Waves, ray: vec2f, extent: f32) -> f32 {
   }
   return mix(near, far, above / max(above - below, 0.000001));
 }
+
+fn gale() -> f32 {
+  return smoothstep(8.0, 21.0, frame.wind.x);
+}
+
+fn whitecap(height: f32, short: f32) -> f32 {
+  return smoothstep(0.13, 0.34, height) * smoothstep(-0.025, 0.076, short);
+}
+
+${sprayWGSL}
 
 fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, pixel: f32, quality: f32, light: f32) -> vec3f {
   let sun = frame.solar.xyz;
@@ -493,7 +506,21 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
   let diffuse = mix(bottom, water, depth) * (0.22 + 0.78 * daylight());
   let fill = select(mix(0.52, 1.0, light), 1.0, overcast());
   let reflectedLight = select(skyLight, environment * (0.09 + 0.18 * fresnel(viewCos)) * visible, overcast());
-  return fill * (diffuse + reflectedLight) + vec3f(1.0, 0.24, 0.02) * glitter * light;
+  let color = fill * (diffuse + reflectedLight) + vec3f(1.0, 0.24, 0.02) * glitter * light;
+  let breaking = gale() * smoothstep(0.022, 0.056, down) * smoothstep(0.0, 0.85, scale);
+  if (breaking == 0.0) { return color; }
+
+  let short = heightAt(b, b.phase - b.kx * shift.x - b.kz * shift.y);
+  let cap = whitecap(h, short);
+  let width = pixel * eyeHeight / down;
+  let raft = q - shift + 2.3 * drift;
+  let bubbles = field(raft * 4.0 + chop.x, width * 4.0).x;
+  let lace = field(raft * 14.0 + bubbles, width * 14.0).x;
+  let froth = smoothstep(-0.15, 0.63, cap * 0.47 + chop.x + bubbles + lace);
+  let white = ambient(vec3f(0.18, 0.21, 0.26)) + 0.49 * light * sunlight;
+  let surface = mix(color, white, breaking * sqrt(cap) * froth);
+  let spray = spindrift(a, b, q, travel, down, h, scale, eyeHeight, time, width, quality);
+  return mix(surface, white + 0.39 * light * sunlight, breaking * spray);
 }
 
 // Two overlapping short advections keep the texture moving with the
@@ -574,7 +601,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   // On the return flow, thin remnants separate into stranded clusters.
   let uprush = smoothstep(-0.08, 0.24, -velocity.x);
   let supply = max(uprush, smoothstep(0.002, 0.011, depth));
-  let density = max(rim, breaker) + fringe * 0.47;
+  let density = max(rim, breaker + 0.47 * gale() * sqrt(breaker)) + fringe * 0.47;
   let gaps = smoothstep(0.1, 0.2, holes + 0.18 * froth.x - 0.13 * density);
   let clusters = density * (1.0 - gaps) * mix(0.09, 0.9, supply);
   let threads = lace * (fringe + 0.79 * sqrt(breaker)) * mix(0.42, 1.0, supply);

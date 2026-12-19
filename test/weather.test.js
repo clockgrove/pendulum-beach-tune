@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-test("sun, cloud cover and moving shadows reach the beach and sea", { timeout: 120_000 }, async () => {
+test("sun, cloud cover, moving shadows and wind reach the beach and sea", { timeout: 120_000 }, async () => {
   const browser = await chromium.launch({
     args: [
       "--enable-unsafe-webgpu",
@@ -24,7 +24,7 @@ test("sun, cloud cover and moving shadows reach the beach and sea", { timeout: 1
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
-    const { day, dusk, grey, restored, early, later, motion } = await page.evaluate(async () => {
+    const { day, dusk, grey, restored, early, later, motion, wind } = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
       const canvas = document.querySelector("canvas");
@@ -68,6 +68,45 @@ test("sun, cloud cover and moving shadows reach the beach and sea", { timeout: 1
         }
         return { moved: difference(initial), matched: difference(sameDistance) };
       }
+      async function windResponse() {
+        // Keep the breaking waves, whitecaps and camera identical in the control.
+        const baseline = document.body.appendChild(canvas.cloneNode());
+        const create = GPUDevice.prototype.createRenderPipelineAsync;
+        GPUDevice.prototype.createRenderPipelineAsync = function (pipeline) {
+          if (pipeline.fragment?.entryPoint === "trace") pipeline.fragment.constants.skipSpray = true;
+          return create.call(this, pipeline);
+        };
+        let still;
+        try {
+          still = await createRenderer(baseline, "low");
+        } finally {
+          GPUDevice.prototype.createRenderPipelineAsync = create;
+        }
+        async function compare(wind) {
+          const view = { ...new Camera("sea"), seed, time: 12, wind, direction: 250, frozen: true };
+          renderer.render(view);
+          copy.drawImage(canvas, 0, 0);
+          await renderer.done();
+          const offshore = patch(0, 68, 50, 20);
+          const crest = patch(84, 41, 26, 5);
+          still.render(view);
+          copy.clearRect(0, 0, canvas.width, canvas.height);
+          copy.drawImage(baseline, 0, 0);
+          await still.done();
+          const control = patch(84, 41, 26, 5);
+          renderer.render({ ...view, ...camera });
+          copy.drawImage(canvas, 0, 0);
+          await renderer.done();
+          // The run-up crosses the sand to the left of the rocks in the default view.
+          const { data } = copy.getImageData(0, 50, 44, 23);
+          let foam = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.min(data[i], data[i + 1], data[i + 2]) > 160) foam++;
+          }
+          return { offshore, crest, control, foam };
+        }
+        return { moderate: await compare(6), strong: await compare(20) };
+      }
       return {
         day: await render(12, 5, "clear"),
         dusk: await render(12, -3, "clear"),
@@ -76,9 +115,15 @@ test("sun, cloud cover and moving shadows reach the beach and sea", { timeout: 1
         restored: await render(12, 5, "clear"),
         later: { clouds: await render(18, 5, "scattered"), clear: await render(18, 5, "clear") },
         motion: await motion(),
+        wind: await windResponse(),
       };
     });
 
+    const { moderate, strong } = wind;
+    assert.deepEqual(moderate.crest, moderate.control, "no spindrift in a moderate breeze");
+    assert.ok(strong.crest[1] > strong.control[1] + 20, "spray catches light above the breaking crest");
+    assert.ok(strong.offshore[1] > moderate.offshore[1] + 8, "the offshore breaker brightens in a gale");
+    assert.ok(strong.foam > moderate.foam + 30, "more white water spreads over the sand in a gale");
     assert.ok(motion.moved > 3, "the sky changes with wind speed");
     assert.ok(motion.matched < 1, "equal wind travel gives the same clouds");
     assert.deepEqual(restored, day, "changing weather clears the previous temporal samples");
