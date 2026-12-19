@@ -172,6 +172,8 @@ fn glow(uv: vec2f, level: f32) -> vec3f {
 override redGain: f32;
 override greenGain: f32;
 override blueGain: f32;
+override saturation: f32;
+override contrast: f32;
 
 @fragment fn display(point: ScreenPoint) -> @location(0) vec4f {
   let last = i32(textureNumLevels(hdr)) - 1;
@@ -185,7 +187,13 @@ override blueGain: f32;
             + 0.060 * glow(point.uv, scale + 7.0);
   let gain = vec3f(redGain, greenGain, blueGain);
   let x = max((base + bloom) * exposure * gain, vec3f(0));
-  let film = x * (x + 0.06) / (x * (x + 0.33) + 0.09);
+  var film = x * (x + 0.06) / (x * (x + 0.33) + 0.09);
+  if (saturation != 1.0 || contrast != 1.0) {
+    let luminance = dot(film, vec3f(0.2126, 0.7152, 0.0722));
+    let color = mix(vec3f(luminance), film, saturation);
+    let middleGrey = 0.18;
+    film = clamp(middleGrey * pow(max(color / middleGrey, vec3f(0)), vec3f(contrast)), vec3f(0), vec3f(1));
+  }
   let srgb = select(1.055 * pow(film, vec3f(1.0 / 2.4)) - 0.055,
                     12.92 * film, film <= vec3f(0.0031308));
   let dither = fract(52.982 * fract(dot(point.position.xy, vec2f(0.06711, 0.00584))));
@@ -235,7 +243,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
       depthStencil,
     });
   }
-  const { exposure = 0, balance = [1, 1, 1] } = photography;
+  const { exposure = 0, balance = [1, 1, 1], saturation = 1, contrast = 1 } = photography;
   const [redGain, greenGain, blueGain] = balance.map((gain) => gain * 2 ** exposure);
   const [shade, objects, sunlight, resolve, highlights, reduce, display] = await Promise.all([
     pipeline(scene, "trace", { format: hdr }, { depthStencil, constants: { skipSea } }),
@@ -255,7 +263,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false, p
     pipeline(accumulation, "resolve", { format: hdr }),
     pipeline(effects, "highlights", { format: hdr }),
     pipeline(effects, "reduce", { format: hdr }),
-    pipeline(effects, "display", { format }, { constants: { redGain, greenGain, blueGain } }),
+    pipeline(effects, "display", { format }, { constants: { redGain, greenGain, blueGain, saturation, contrast } }),
   ]);
   const uniform = device.createBuffer({
     size: 96,

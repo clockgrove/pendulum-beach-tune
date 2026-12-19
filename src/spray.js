@@ -29,9 +29,10 @@ fn spindrift(a: Waves, b: Waves, q: vec2f, travel: vec2f, down: f32, h: f32, sca
     let launch = q - offset - vec2f(3.1 * (time - age), 0);
     let clump = field(launch * vec2f(1.4, 2.9), 2.9 * width).x;
     let drops = field(launch * vec2f(5.3, 11.5) + clump, 11.5 * width).x;
-    let plume = 1.0 - smoothstep(0.07, 0.65, rise - 0.56 * clump - 0.21 * drops);
+    let streak = field(launch * vec2f(19, 57) + drops, 57.0 * width).x;
+    let plume = 1.0 - smoothstep(0.07, 0.56, rise - 0.56 * clump - 0.26 * drops - 0.15 * streak);
     let length = min(far, distanceM + stride) - max(near, distanceM);
-    mist += source * plume * max(0.0, 0.47 + 1.5 * clump + 1.3 * drops) * length;
+    mist += source * plume * max(0.0, 0.54 + 1.5 * clump + 1.3 * drops + 1.2 * streak) * length;
   }
   return 1.0 - exp(-0.65 * mist);
 }
