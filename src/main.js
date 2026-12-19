@@ -13,8 +13,9 @@ function showError(error) {
 async function start() {
   const canvas = document.querySelector("canvas");
   const options = viewOptions(location.search);
+  const { seed, wind, direction } = options;
   const renderer = await createRenderer(canvas, options.tier);
-  const camera = new Camera();
+  const camera = new Camera(options.sea);
   const frozen = options.time !== null;
   const timing = document.querySelector("#timing");
   const adapter = document.querySelector("#adapter");
@@ -45,7 +46,7 @@ async function start() {
       move(previous === null ? 0 : (now - previous) / 1000);
       previous = now;
       const time = options.time ?? Math.max(0, now - startedAt) / 1000;
-      renderer.render({ ...camera, time, seed: options.seed });
+      renderer.render({ ...camera, time, seed, wind, direction });
       if (remaining) remaining--;
       await renderer.done();
 

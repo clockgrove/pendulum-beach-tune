@@ -1,0 +1,71 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="icon" href="data:," />
+<title>Open sea replay and GPU timing</title>
+<style>
+  canvas { position: fixed; inset: 0; width: 100%; height: 100% }
+  pre { position: fixed; margin: 2em; padding: 1em; background: white; font: 24px monospace }
+</style>
+<canvas></canvas>
+<script type="module">
+  import { Camera, viewOptions } from "../src/controls.js";
+  import { createRenderer } from "../src/renderer.js";
+
+  const query = new URLSearchParams(location.search);
+  const { seed, tier, sea, wind, direction } = viewOptions(location.search);
+  const view = { ...new Camera(sea), seed, wind, direction };
+  const canvas = document.querySelector("canvas");
+  const full = await createRenderer(canvas, tier);
+
+  async function draw(renderer, time) {
+    const start = performance.now();
+    renderer.render({ ...view, time });
+    await renderer.done();
+    return performance.now() - start;
+  }
+
+  if (query.has("timing")) {
+    const other = document.body.appendChild(document.createElement("canvas"));
+    const baseline = await createRenderer(other, tier, { skipSea: true });
+    const withSea = [], withoutSea = [], difference = [];
+    // Fill both histories and alternate submission order to balance scheduling costs.
+    for (let i = 0; i < 50; i++) {
+      const time = 12 + i / 30;
+      const a = await draw(i % 2 ? baseline : full, time);
+      const b = await draw(i % 2 ? full : baseline, time);
+      if (i < 10) continue;
+      const [on, off] = i % 2 ? [b, a] : [a, b];
+      withSea.push(on);
+      withoutSea.push(off);
+      difference.push(on - off);
+    }
+    for (const target of [canvas, other]) {
+      if (target.width !== 1920 || target.height !== 1080) throw new Error("Unexpected render size");
+    }
+    function median(values) {
+      values.sort((a, b) => a - b);
+      const mid = values.length / 2;
+      return (values[mid - 1] + values[mid]) / 2;
+    }
+    const result = {
+      adapter: full.adapter,
+      pairs: difference.length,
+      medianFullMs: median(withSea),
+      medianBaselineMs: median(withoutSea),
+      medianPairedSeaMs: median(difference),
+    };
+    console.warn("sea timing " + JSON.stringify(result));
+    other.remove();
+    document.body.appendChild(document.createElement("pre")).textContent =
+      "1920 × 1080 · " + tier + " · " + wind + " m/s\n" + JSON.stringify(result, null, 2);
+  } else {
+    const offset = Number(query.get("offset"));
+    if (!Number.isInteger(offset) || offset < 0 || offset > 8) throw new Error("Invalid frame offset");
+    // Offset zero ends at t=12. Keep the live, eight-sample history across frames.
+    for (let i = -15; i <= offset; i++) {
+      await new Promise(requestAnimationFrame);
+      await draw(full, 12 + i / 30);
+    }
+  }
+  window.beachReady = true;
+</script>
