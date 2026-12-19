@@ -47,9 +47,9 @@ export const studies = {
     photography: { balance: [2.172, 1.565, 1.263], saturation: 1.152, contrast: 0.967 },
   },
   "lit-swell": {
-    camera: { offshore: 124.8332, distance: 0, height: 2.715, yaw: 25.5664, pitch: -4.3928, fov: 17.02 },
+    camera: { offshore: 169.69601, distance: 0, height: 0.79824, yaw: 27.45599, pitch: -11.22253, fov: 38.46864 },
     query: { t: 12, seed: 8, sun: 3, clouds: "clear", wind: 6, direction: 250 },
-    photography: { balance: [3.055, 1.454, 0.986], saturation: 0.574, contrast: 1.682 },
+    photography: { balance: [6.87, 2.6783, 1.6003], saturation: 0.7194, contrast: 1.4213 },
   },
   "open-sea-glitter": {
     camera: { offshore: 101.7944, distance: 0, height: 1.5539, yaw: 21.2173, pitch: -7.4591, fov: 36.3169 },
@@ -57,9 +57,9 @@ export const studies = {
     photography: { balance: [0.364, 0.306, 0.226], saturation: 1.113, contrast: 0.82 },
   },
   "cloud-shadows": {
-    camera: { offshore: 891.7866, distance: 0, height: 171.9934, yaw: 110.6448, pitch: -55.5039, fov: 44.4065 },
+    camera: { offshore: 1651.67415, distance: -156.55936, height: 502.49532, yaw: 101.82831, pitch: -39.99895, fov: 70.20617 },
     query: { t: 12, seed: 8, sun: 5, clouds: "scattered", wind: 6, direction: 250 },
-    photography: { balance: [2.189, 1.987, 1.736], saturation: 1.166, contrast: 1.612 },
+    photography: { balance: [1.921, 1.666, 1.3962], saturation: 1.7026, contrast: 1.5525 },
   },
   "windy-sea": {
     camera: { offshore: 109.3021, distance: 0, height: 2.5556, yaw: 88.6548, pitch: -11.5349, fov: 12.965 },
@@ -67,9 +67,9 @@ export const studies = {
     photography: { balance: [0.442, 0.601, 0.617], saturation: 0.892, contrast: 0.966 },
   },
   overcast: {
-    camera: { offshore: -6.0966, distance: -25, height: 1.8413, yaw: 8.0241, pitch: 0.5083, fov: 25.2022 },
+    camera: { offshore: -23.40275, distance: -36.24787, height: 1.2151, yaw: 17.33249, pitch: 0.96631, fov: 28.5935 },
     query: { t: 12, seed: 8, sun: 5, clouds: "overcast", wind: 6, direction: 250 },
-    photography: { balance: [2, 2.357, 1.927], saturation: 1.16, contrast: 0.767 },
+    photography: { balance: [1.066, 1.183, 1.079], saturation: 1.34, contrast: 1.106 },
   },
   "malibu-coast": {
     camera: { offshore: 15.326, distance: 0, height: 7.104, yaw: 185.862, pitch: 14.828, fov: 38.146 },
