@@ -529,11 +529,16 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
     // Only the strength drains away. The scallops and bubbles stay on the sand.
     let gap = abs(hit.x - film.y + 0.08 * ruffle.x + 0.046 * ragged.x + 0.014 * froth.x);
     if (film.z == 0.0 || gap > 0.05 + aa) { return beach; }
+    let atReach = textureSampleLevel(flow, linear, gridUV(vec2f(film.y, hit.y)), 0);
+    let exposed = (1.0 - smoothstep(0.002, 0.003, atReach.x)) * smoothstep(-0.05, 0.0, atReach.y);
     let bead = field(p * 335.0, size * 335.0).x;
+    let fizz = field(p * 826.0 + 1.5 * bead, size * 826.0).x;
     let radius = 0.006 + 0.032 * film.z + 0.019 * froth.x + 0.012 * bead;
     let deposit = (1.0 - smoothstep(radius - aa, radius + aa, gap)) * smoothstep(0.0, 0.4, film.z);
-    let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * 0.42) * (0.92 + froth.x * 0.42 + bead);
-    return mix(beach, white, deposit * 0.03 / (0.03 + aa));
+    let bubbles = smoothstep(-0.36, -0.21, bead + 0.47 * fizz + 0.38 * froth.x);
+    let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * 0.42)
+              * max(0.17, 0.92 + froth.x * 0.42 + bead + fizz);
+    return mix(beach, white, deposit * bubbles * exposed * 0.03 / (0.03 + aa));
   }
 
   let rolls = carried(p * 4.5, velocity * 4.5, time, size * 4.5);
@@ -573,16 +578,17 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let supply = density + sqrt(density) * (0.42 * rolls.x + 0.25 * ripple.x + 0.17 * grain.x);
   let thickness = supply * (0.32 + 0.78 * supply) - 0.12 + 0.12 * fine.x + 0.16 * bubbles;
   var lace = smoothstep(0.0, 0.78, thickness);
-  if (density > 0.0 && size < 0.03) {
-    let cells = turn * p * 10.5 + 0.68 * vec2f(rolls.x, ripple.x) + 0.16 * vec2f(grain.x, fine.x);
-    let drift = turn * velocity * 10.5;
+  if (density > 0.0 && size < 0.015) {
+    let cells = turn * p * 23.0 + 1.15 * vec2f(rolls.x, ripple.x) + 0.24 * vec2f(grain.x, fine.x);
+    let drift = turn * velocity * 23.0;
     let phase = fract(vec2f(time * 1.7) + vec2f(0, 0.5));
     let a = cellGap(cells - drift * (phase.x - 0.5) / 1.7);
     let b = cellGap(cells - drift * (phase.y - 0.5) / 1.7 + 13.7);
     let gap = mix(a, b, smoothstep(0.0, 0.5, abs(phase.x - 0.5)));
-    let blur = 0.014 + size * 12.0;
+    let blur = 0.014 + size * 25.0;
     let walls = 1.0 - smoothstep(thickness - blur, thickness + blur, gap);
-    lace = mix(walls, lace, smoothstep(0.009, 0.03, size));
+    let pores = smoothstep(0.24, 0.37, fine.x + 0.43 * grain.x + 0.5 * bubbles + 0.21 * fizz);
+    lace = mix(walls * (1.0 - pores), lace, smoothstep(0.004, 0.015, size));
   }
   let uprush = smoothstep(-0.08, 0.24, -velocity.x);
   let coverage = max(lace * smoothstep(0.05, 0.33, density), rim * uprush);
