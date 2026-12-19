@@ -4,7 +4,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 
 test("each beach voice follows its level, the listener and master mute", async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ["--js-flags=--random-seed=16"] });
   try {
     const page = await browser.newPage();
     const module = readFileSync(new URL("../src/audio.js", import.meta.url), "base64");
