@@ -67,12 +67,18 @@ const thickness = 18.0;
 fn cloudDensity(p: vec3f) -> f32 {
   let h = (p.y - base) / thickness;
   let q = p * vec3f(1.0 / 76.0, 1.0 / 26.0, 1.0 / 61.0) / 64.0;
+  // Shear the small billows with height. The last octaves erode the cloud
+  // boundary at metre and sub-metre scales without changing the slab depth.
+  let billow = q * 14.1 + h * vec3f(0.026, 0, -0.017);
+  let turbulence = textureSampleLevel(noise, periodic, billow, 0).r - 0.5;
+  let wisps = textureSampleLevel(noise, periodic, billow.zxy * 3.41 + turbulence * 0.014, 0).r - 0.5;
+  let detail = textureSampleLevel(noise, periodic, billow.yzx * 8.73 + wisps * 0.02, 0).r - 0.5;
   let mass = textureSampleLevel(noise, periodic, q, 0).r
            + 0.52 * textureSampleLevel(noise, periodic, q * 2.37, 0).r
            + 0.23 * textureSampleLevel(noise, periodic, q * 5.82, 0).r
-           + 0.10 * textureSampleLevel(noise, periodic, q * 14.1, 0).r;
+           + 0.05 + 0.21 * turbulence + 0.15 * wisps + 0.094 * detail;
   let profile = 0.3 * (1.0 - smoothstep(0.0, 0.23, h)) + 0.37 * smoothstep(0.32, 1.0, h);
-  return smoothstep(select(0.92, 0.44, overcast()), 1.31, mass - profile);
+  return smoothstep(select(0.957, 0.44, overcast()), 1.25, mass - profile);
 }
 
 fn cloudShadow(p: vec3f, quality: f32) -> f32 {
@@ -109,8 +115,11 @@ fn cloudSky(air: vec3f, origin: vec3f, ray: vec3f, count: i32) -> vec3f {
       var source = select(vec3f(0.065, 0.081, 0.12), vec3f(0.21, 0.247, 0.26), overcast())
                  * (0.17 + 0.83 * daylight()) * (0.85 + 1.45 * h);
       if (!overcast()) {
-        let extinction = density + 1.4 * cloudDensity(p + 9.0 * sun) + 2.4 * cloudDensity(p + 26.0 * sun);
-        source += sunshine * exp(-1.3 * extinction);
+        let near = cloudDensity(p + 6.0 * sun);
+        let far = cloudDensity(p + 29.0 * sun);
+        let sunward = smoothstep(-0.27, 0.56, density - near);
+        let extinction = 0.51 * density + 1.3 * near + 2.7 * far;
+        source += sunshine * (0.34 + 0.96 * sunward) * exp(-1.15 * extinction);
       }
       let absorbed = 1.0 - exp(-0.091 * length(step) * density);
       light += transmission * absorbed * source;
