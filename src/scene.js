@@ -694,7 +694,13 @@ fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32
                   * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
   let deep = vec3f(0.006, 0.009, 0.012) + vec3f(0.001, 0.017, 0.033) * smoothstep(0.0, 0.28, down);
   let body = deep * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
-  let water = body + vec3f(0.026, 0.115, 0.047) * transmitted * light;
+  // Diffuse skylight reaches sheltered troughs even when their facets
+  // reflect another wave. In rough water the thin crests transmit more green.
+  let roughSea = gale();
+  let scatter = select(vec3f(0.0, 0.002, 0.012) * roughSea * (1.0 - transmitted),
+                       vec3f(0.001, 0.02, 0.05), overcast());
+  let tint = mix(vec3f(0.026, 0.115, 0.047), vec3f(0.036, 0.14, 0.014), roughSea);
+  let water = body + scatter + tint * transmitted * light;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
   let reflected = reflect(ray, normal);
