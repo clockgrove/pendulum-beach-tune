@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Camera, viewOptions } from "../src/controls.js";
+
+test("time zero freezes, omitted or invalid time stays live, and only known tiers override", () => {
+  const live = viewOptions("");
+  assert.equal(live.time, null);
+  assert.equal(live.hud, true);
+  const capture = viewOptions("?t=0&tier=high&hud=0");
+  assert.equal(capture.time, 0);
+  assert.equal(capture.tier, "high");
+  assert.equal(capture.hud, false);
+  assert.equal(viewOptions("?t=12.033333333333333").time, 12 + 1 / 30);
+  assert.equal(viewOptions("?t=invalid").time, null);
+  assert.equal(viewOptions("?tier=ultra").tier, undefined);
+});
+
+test("numeric and text seeds give repeatable GPU values independent of time", () => {
+  for (const seed of ["0", "8", "malibu"]) {
+    const value = viewOptions(`?seed=${seed}`).seed;
+    assert.equal(viewOptions(`?t=12&seed=${seed}`).seed, value);
+    assert.ok(value >= 0 && value < 1);
+    assert.equal(Math.fround(value), value);
+    assert.notEqual(viewOptions(`?seed=${seed}1`).seed, value);
+  }
+});
+
+test("looking around and crouching preserve the walking axis and position", () => {
+  const eye = new Camera();
+  const start = { ...eye };
+  eye.step(new Set(["ArrowRight", "ArrowUp", "KeyW"]), 0.05);
+  assert.ok(eye.yaw > start.yaw && eye.pitch > start.pitch);
+  assert.ok(eye.distance > start.distance);
+  const distance = eye.distance;
+  eye.toggleHeight();
+  assert.equal(eye.height, 0.2);
+  assert.equal(eye.distance, distance);
+  eye.toggleHeight();
+  assert.equal(eye.height, start.height);
+  eye.look(Math.PI, 10);
+  assert.ok(eye.pitch > 0 && eye.pitch < Math.PI / 2);
+  eye.step(new Set(["backward"]), 0.05);
+  assert.equal(eye.distance, start.distance);
+});
+
+test("walking is time based, cancels in opposing directions and caps stalls", () => {
+  const eye = new Camera();
+  const forward = new Set(["forward"]);
+  for (let i = 0; i < 100; i++) eye.step(forward, 0.01);
+  assert.ok(Math.abs(eye.distance - 1.8) < 1e-10);
+  const distance = eye.distance;
+  eye.step(new Set(["forward", "KeyS"]), 0.05);
+  assert.equal(eye.distance, distance);
+  eye.step(forward, 30);
+  assert.ok(eye.distance - distance < 0.1);
+});
