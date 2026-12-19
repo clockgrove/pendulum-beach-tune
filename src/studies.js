@@ -82,7 +82,11 @@ export const studies = {
     photography: { balance: [0.435, 0.92, 1.361], saturation: 1.117, contrast: 1.05 },
   },
   "postcard-golden-hour": {
-    camera: { offshore: -32, distance: 40, height: 44, yaw: 187, pitch: -5, fov: 43 },
-    query: { t: 12, seed: 8, sun: 3, clouds: "clear", wind: 6, direction: 250 },
+    camera: { offshore: -32, distance: 15, height: 34, yaw: 180, pitch: 3.1, fov: 55 },
+    query: { t: 12, seed: 8, sun: 3, clouds: "clear", wind: 10, direction: 250 },
+    photography: {
+      azimuth: 144, balance: [0.926, 0.877, 1.136], saturation: 0.18, contrast: 1.548,
+      shadowRed: 1.46, highlightBlue: 0.62,
+    },
   },
 };

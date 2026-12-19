@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shoreGeometry, vertexFloats } from "../src/objects.js";
+import { shadowProjection, shoreGeometry, vertexFloats } from "../src/objects.js";
 import { scans } from "../src/scans.js";
 import { shadowDepth } from "../src/scene.js";
 import { bedHeight, rocks } from "../src/shore.js";
+import { studies } from "../src/studies.js";
+import { sunDirection } from "../src/weather.js";
 
 const { vertices, indices, pieces, contacts } = shoreGeometry();
 
@@ -118,17 +120,26 @@ test("the wrack pocket packs shells and gravel reproducibly without crowding the
 });
 
 test("every shell and pebble covers a sun texel above the sand receiver bias on both map sizes", () => {
-  const [sx, sy, sz] = shadowDepth.sun;
+  checkCoverage(shadowDepth, shadowDepth.sun);
+});
+
+test("every shell and pebble covers a biased shadow texel at the postcard bearing on both map sizes", () => {
+  const { photography: { azimuth }, query: { sun } } = studies["postcard-golden-hour"];
+  checkCoverage(shadowProjection(azimuth), sunDirection(sun, azimuth));
+});
+
+function checkCoverage(projection, [sx, sy, sz]) {
   const horizontal = Math.hypot(sx, sz);
   for (const [w, h] of [[2048, 1024], [4096, 2048]]) {
-    const { vertices, indices, visibleIndexCount, pieces } = shoreGeometry([w, h]);
+    const { vertices, indices, visibleIndexCount, pieces } = shoreGeometry([w, h], projection);
     assert.equal(indices.length - visibleIndexCount, 6 * pieces.length);
     const project = (x, y, z) => [
-      (0.5 + (x * sz - z * sx) / horizontal / 32) * w,
-      (0.5 - (horizontal * y - sy * (sx * x + sz * z) / horizontal + 0.5) / 8) * h,
+      (0.5 + (x * sz - z * sx) / horizontal / projection.width) * w,
+      (0.5 - (horizontal * y - sy * (sx * x + sz * z) / horizontal - projection.centerY) / 8) * h,
     ];
     for (const [i, { x, z }] of pieces.entries()) {
       const [u, v] = project(x, bedHeight(x, z) + 9 / h, z);
+      assert.ok(Math.abs(2 * u / w - 1) < 0.99 && Math.abs(2 * v / h - 1) < 0.99);
       // Nearest column and first row strictly above the biased receiver.
       const column = Math.floor(u) + 0.5;
       const row = Math.ceil(v - 0.5) - 0.5;
@@ -146,4 +157,4 @@ test("every shell and pebble covers a sun texel above the sand receiver bias on 
       assert.ok(covered, `no directional shadow at ${x},${z} on ${w}×${h}`);
     }
   }
-});
+}

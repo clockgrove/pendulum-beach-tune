@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { cameraBasisWGSL } from "../src/renderer.js";
 import { sceneWGSL } from "../src/scene.js";
-import { studies } from "../src/studies.js";
 
 async function withBeach(run) {
   const browser = await chromium.launch({
@@ -77,7 +76,7 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
   });
 });
 
-const postcard = studies["postcard-golden-hour"].camera;
+const originalPostcard = { offshore: -32, distance: 40, height: 44, yaw: 187, pitch: -5, fov: 43 };
 const coastProbes = /* wgsl */ `
 ${cameraBasisWGSL}
 struct Frame { camera: vec4f, wind: vec4f, settings: vec4f }
@@ -99,12 +98,12 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   } else if (id.x < 7u) {
     eye.z = array<f32, 3>(0, 76, 120)[id.x - 4u];
   } else {
-    // Pixel (1766, 248) grazes the first ridge in the 1920 × 1080 postcard view.
-    eye = vec3f(${postcard.offshore}, ${postcard.height}, ${postcard.distance});
-    let yaw = radians(f32(${postcard.yaw}));
-    let pitch = radians(f32(${postcard.pitch}));
+    // Pixel (1766, 248) grazes the first ridge in the original 1920 × 1080 postcard view.
+    eye = vec3f(${originalPostcard.offshore}, ${originalPostcard.height}, ${originalPostcard.distance});
+    let yaw = radians(f32(${originalPostcard.yaw}));
+    let pitch = radians(f32(${originalPostcard.pitch}));
     frame.camera = vec4f(yaw, pitch, 0, 0);
-    frame.settings.w = 2.0 * tan(radians(f32(${postcard.fov})) * 0.5) / 1080.0;
+    frame.settings.w = 2.0 * tan(radians(f32(${originalPostcard.fov})) * 0.5) / 1080.0;
     let p = (vec2f(1766.5, 248.5) - vec2f(960, 540)) * frame.settings.w;
     ray = normalize(cameraBasis() * vec3f(p.x, -p.y, 1));
   }
@@ -180,7 +179,7 @@ test("inland bluffs, open sea and exposed spits keep their surfaces", { timeout:
       assert.ok(Math.abs(hit[1] - 2.48) < 0.08 && Math.abs(hit[2] - 140) < 0.2, `bluff hit at ${hit}`);
     }
     const [x, y, z, landform] = low[7];
-    const distance = Math.hypot(x - postcard.offshore, y - postcard.height, z - postcard.distance);
+    const distance = Math.hypot(x - originalPostcard.offshore, y - originalPostcard.height, z - originalPostcard.distance);
     assert.equal(landform, -1, "expected the postcard bluff");
     assert.ok(Math.abs(distance - 502.6) < 0.1, `expected the first ridge, hit at ${distance} m`);
     assert.equal(sea[3], -2);

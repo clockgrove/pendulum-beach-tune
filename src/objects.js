@@ -1,5 +1,6 @@
 import { scans } from "./scans.js";
 import { bedHeight, rocks } from "./shore.js";
+import { sunDirection } from "./weather.js";
 
 const tau = 2 * Math.PI;
 const { cos, sin } = Math;
@@ -92,7 +93,26 @@ function contact(map, { x, z, width, depth, yaw }) {
 
 export const vertexFloats = 10;
 
-export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048]) {
+// The azimuth is fixed for a renderer. Enclose each scan at any yaw
+// inside the 0.99 sampling guard without moving the map as the sun sets.
+export function shadowProjection(azimuth) {
+  const [sx, , sz] = sunDirection(0, azimuth);
+  let halfWidth = 16;
+  for (const { x, z, width, depth } of rocks) {
+    const edge = Math.abs(x * sz - z * sx) + Math.hypot(width, depth) / 2;
+    halfWidth = Math.max(halfWidth, Math.ceil(edge / 0.99));
+  }
+  // Looking back along the beach lifts the distant rocks in light space
+  // and puts their shadows behind them (past -58 m at 3 degrees).
+  const reverse = sz < 0;
+  return {
+    width: 2 * halfWidth, centerY: reverse ? 0.5 : -0.5,
+    near: 50, far: reverse ? -128 : -50,
+    right: [sz, -sx],
+  };
+}
+
+export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048], projection = shadowProjection()) {
   const vertices = [];
   const indices = [];
   const random = randomSequence();
@@ -240,15 +260,17 @@ export function shoreGeometry([mapWidth, mapHeight] = [4096, 2048]) {
   const visibleIndexCount = indices.length;
   // A tiny silhouette can fall between samples, or below the receiver bias.
   // Give its core just over one texel on each axis in the sun pass only.
-  // At the fixed sun azimuth, world X projects to 0.94 of its length.
-  const halfWidth = 0.6 * 32 / mapWidth;
+  // Keep the original X-aligned core where it spans a texel, otherwise
+  // turn it broadside to the light.
+  const [dx, dz] = Math.abs(projection.right[0]) > 0.9 ? [1, 0] : projection.right;
+  const halfWidth = 0.6 * projection.width / mapWidth;
   const rise = 9 / mapHeight + 1.25 * 8 / mapHeight;
   for (const { x, z } of pieces) {
     const y = bedHeight(x, z);
     const start = next();
     for (const h of [y, y + rise]) {
-      for (const u of [x - halfWidth, x + halfWidth]) {
-        vertex([u, h, z], [0, 0, 1], [0, 0, 0], 1);
+      for (const u of [-halfWidth, halfWidth]) {
+        vertex([x + u * dx, h, z + u * dz], [0, 0, 1], [0, 0, 0], 1);
       }
     }
     connect(start, 2);

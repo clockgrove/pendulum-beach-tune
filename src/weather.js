@@ -1,6 +1,6 @@
-export function sunDirection(degrees) {
-  const elevation = degrees * Math.PI / 180;
-  const azimuth = 20 * Math.PI / 180;
+export function sunDirection(elevationDegrees, azimuthDegrees = 20) {
+  const elevation = elevationDegrees * Math.PI / 180;
+  const azimuth = azimuthDegrees * Math.PI / 180;
   const radius = Math.cos(elevation);
   return [radius * Math.sin(azimuth), Math.sin(elevation), radius * Math.cos(azimuth)];
 }
