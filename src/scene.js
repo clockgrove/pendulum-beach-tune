@@ -1,15 +1,16 @@
 import { contactScale } from "./objects.js";
 import { bedWGSL } from "./shore.js";
+import { sunDirection, weatherWGSL } from "./weather.js";
 
 // The last boulder's shadow reaches past -35 m along the sun axis.
 export const shadowDepth = {
-  sun: [0.340719, 0.087156, 0.936117],
+  sun: sunDirection(5),
   near: 50,
   far: -50,
 };
 
 export const sceneWGSL = /* wgsl */ `
-const sun = vec3f(${shadowDepth.sun});
+${weatherWGSL}
 const shadowNear = ${shadowDepth.near}.0;
 const shadowSpan = shadowNear - (${shadowDepth.far}.0);
 const sunlight = vec3f(1.0, 0.48, 0.205);
@@ -26,7 +27,11 @@ fn opticalDepth(columns: vec2f) -> vec3f {
 }
 
 fn atmosphere(ray: vec3f, steps: i32) -> vec3f {
+  let sun = frame.solar.xyz;
   let mu = max(ray.y, 0.0);
+  if (overcast()) {
+    return vec3f(0.31, 0.36, 0.38) * (0.16 + 0.84 * daylight()) * (1.0 - 0.3 * mu);
+  }
   let cosine = min(dot(ray, sun), 1.0);
   let rayleigh = (3.0 / (16.0 * pi)) * (1.0 + cosine * cosine);
   let g = 0.81;
@@ -59,7 +64,10 @@ fn atmosphere(ray: vec3f, steps: i32) -> vec3f {
   // A low marine layer extinguishes the direct glow close to the horizon.
   let marine = mix(vec3f(0.09, 0.064, 0.105), vec3f(0.62, 0.255, 0.225), smoothstep(0.0, 0.09, mu));
   let haze = mix(marine, vec3f(0.57, 0.72, 0.87), smoothstep(0.09, 0.37, mu));
-  return (light * vec3f(19.0, 17.5, 16.0) + diffuse) * haze;
+  let day = (light * vec3f(19.0, 17.5, 16.0) + diffuse) * haze;
+  let afterglow = exp(-7.5 * mu) * pow(max(0.0, cosine), 5.0);
+  let dusk = vec3f(0.025, 0.046, 0.079) + vec3f(0.46, 0.145, 0.045) * afterglow;
+  return mix(dusk, day, daylight());
 }
 
 fn lattice(cell: vec2i) -> f32 {
@@ -88,6 +96,7 @@ fn field(p: vec2f, footprint: f32) -> vec3f {
 }
 
 fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f) -> vec3f {
+  let sun = frame.solar.xyz;
   let air = atmosphere(ray, 10 + 3 * i32(quality));
   let angle = length(ray - sun);
   let disc = 1.0 - smoothstep(0.00465 - 0.5 * pixel, 0.00465 + 0.5 * pixel, angle);
@@ -99,8 +108,9 @@ fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f) -> vec3f {
              + 0.23 * field(p * 7.3, w * 7.3).x + 0.13 * field(p * 17.0, w * 17.0).x;
   let veil = smoothstep(0.15, 0.64, streak) * smoothstep(0.06, 0.34, ray.y);
   let amber = mix(vec3f(1.0, 0.81, 0.64), vec3f(1.0), smoothstep(0.07, 0.34, angle));
-  return air * amber + vec3f(0.12, 0.085, 0.055) * veil
-       + vec3f(1.0, 0.32, 0.045) * halo + sunlight * 160.0 * disc;
+  let glow = air * mix(vec3f(1), amber, daylight()) + vec3f(0.12, 0.085, 0.055) * veil * daylight()
+           + vec3f(1.0, 0.32, 0.045) * halo * daylight() + sunlight * 160.0 * disc * directSun();
+  return cloudSky(select(glow, air, overcast()), cameraEye(), ray, 20 + 10 * i32(quality));
 }
 
 fn fresnel(cosine: f32) -> f32 {
@@ -120,6 +130,7 @@ fn fresnel(cosine: f32) -> f32 {
 @group(0) @binding(7) var terrain: texture_2d<f32>;
 
 fn lightSpace(p: vec3f) -> vec3f {
+  let sun = frame.solar.xyz;
   let right = normalize(vec3f(sun.z, 0, -sun.x));
   let up = cross(sun, right);
   return vec3f(dot(p, right) / 16.0, (dot(p, up) + 0.5) / 4.0, (shadowNear - dot(p, sun)) / shadowSpan);
@@ -130,6 +141,12 @@ fn lightSpace(p: vec3f) -> vec3f {
 }
 
 fn visibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
+  let beam = cloudShadow(p, quality);
+  if (beam <= 0.001) { return 0.0; }
+  return beam * objectVisibility(p, normal, quality);
+}
+
+fn objectVisibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
   let size = vec2f(textureDimensions(shadows));
   let q = lightSpace(p + normal * (9.0 / size.y));
   let uv = q.xy * vec2f(0.5, -0.5) + 0.5;
@@ -161,12 +178,13 @@ fn visibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
   return light / f32(count);
 }
 
-fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32) -> vec3f {
+fn reflection(origin: vec3f, ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let reflected = reflect(ray, normal);
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.04, 0.09, reflected.y);
   let skyRay = normalize(vec3f(reflected.x, max(0.09, reflected.y), reflected.z));
-  let environment = atmosphere(skyRay, 5 + i32(quality));
+  let environment = cloudSky(atmosphere(skyRay, 5 + i32(quality)), origin, skyRay, 5 + 2 * i32(quality));
 
   // Beckmann slope distribution. Broaden unresolved glints to conserve energy.
   let halfVector = normalize(sun - ray);
@@ -271,6 +289,7 @@ fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
 }
 
 fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let dry = 1.0 - wet;
   let wind = field(p * vec2f(0.66, 0.41), footprint * 0.6);
   let drift = field(p * 1.9, footprint * 1.9);
@@ -314,12 +333,12 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, foot
   let banks = mix(filteredBed(hit, footprint).yz, distant, dry * smoothstep(0.035, 0.56, footprint));
   let slopes = -banks + (0.09 + 0.91 * dry) * relief;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
-  let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
+  let diffuse = ambient(vec3f(0.23, 0.27, 0.35)) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
   let albedo = mix(vec3f(0.34, 0.236, 0.138), vec3f(0.105, 0.069, 0.046), wet);
   let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * grit;
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
-    color += (1.0 - cover) * wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
+    color += (1.0 - cover) * wet * wet * reflection(vec3f(hit.x, 0, hit.y), ray, n, 0.034 + 0.14 * dry, quality, light);
   }
   return color;
 }
@@ -385,7 +404,8 @@ fn waveHit(a: Waves, b: Waves, ray: vec2f, extent: f32) -> f32 {
   return mix(near, far, above / max(above - below, 0.000001));
 }
 
-fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, pixel: f32, quality: f32, light: f32) -> vec3f {
+fn sea(origin: vec3f, ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f32, pixel: f32, quality: f32, light: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let wind = vec2f(sin(frame.wind.y), cos(frame.wind.y));
   let basis = mat2x2f(wind, vec2f(-wind.y, wind.x));
   let q = transpose(basis) * p;
@@ -451,12 +471,12 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
                   * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
   let deep = vec3f(0.0041, 0.0057, 0.0063) + vec3f(0.0, 0.004, 0.014) * smoothstep(0.0, 0.2, down);
   let body = deep * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
-  let water = body + vec3f(0.009, 0.045, 0.02) * transmitted;
+  let water = body + vec3f(0.009, 0.045, 0.02) * transmitted * light;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
   let reflected = reflect(ray, normal);
   let skyRay = normalize(vec3f(reflected.x, max(0.045, reflected.y), reflected.z));
-  let environment = atmosphere(skyRay, 5 + i32(quality));
+  let environment = cloudSky(atmosphere(skyRay, 5 + i32(quality)), origin, skyRay, 5 + 2 * i32(quality));
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.045, 0.12, reflected.y);
   let skyTint = mix(vec3f(0.94), vec3f(0.044, 0.035, 0.025), depth);
@@ -464,14 +484,16 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
 
   // The specular half vector gives the slope a facet needs to reflect
   // the sun. Fold unresolved slope variance into the solar reflection.
-  let required = (ray.xz - sun.xz) / (sun.y + down);
+  let required = (ray.xz - sun.xz) / max(0.001, sun.y + down);
   let error = slope - required;
   let roughness = 0.009 + strength * (0.024 + 0.065 * distant);
   let variance = roughness * roughness;
   let specular = exp(-dot(error, error) / variance) * 0.00132 / (variance * (0.15 + viewCos));
   let glitter = 9.0 * specular / (9.0 + specular) * smoothstep(0.0, 0.005, -ray.y);
-  return mix(bottom, water, depth) * mix(0.52, 1.0, light)
-       + skyLight + vec3f(1.0, 0.24, 0.02) * glitter * light;
+  let diffuse = mix(bottom, water, depth) * (0.22 + 0.78 * daylight());
+  let fill = select(mix(0.52, 1.0, light), 1.0, overcast());
+  let reflectedLight = select(skyLight, environment * (0.09 + 0.18 * fresnel(viewCos)) * visible, overcast());
+  return fill * (diffuse + reflectedLight) + vec3f(1.0, 0.24, 0.02) * glitter * light;
 }
 
 // Two overlapping short advections keep the texture moving with the
@@ -485,6 +507,7 @@ fn carried(p: vec2f, velocity: vec2f, time: f32, width: f32) -> vec3f {
 
 fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,
          quality: f32, light: f32, contact: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let uv = gridUV(hit);
   let water = textureSampleLevel(flow, linear, uv, 0);
   let ground = textureSampleLevel(terrain, linear, uv, 0);
@@ -535,8 +558,8 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let focusing = smoothstep(0.004, 0.04, depth) * (1.0 - smoothstep(0.015, 0.1, span));
   let bottomLight = sandColor * (1.0 - 0.92 * contact) * (1.0 + lit * focusing * (2.6 * caustic - 0.4));
   let transmittance = exp(-path * vec3f(6.5, 3.6, 2.9));
-  let body = mix(vec3f(0.005, 0.025, 0.028), bottomLight, transmittance);
-  let specular = reflection(ray, normal, 0.021 + 0.046 * rough, quality, light);
+  let body = mix(vec3f(0.005, 0.025, 0.028) * (0.2 + 0.8 * daylight()), bottomLight, transmittance);
+  let specular = reflection(vec3f(hit.x, 0, hit.y), ray, normal, 0.021 + 0.046 * rough, quality, light);
   // A facet facing away from the sky reflects neighbouring water.
   let skyView = smoothstep(-0.04, 0.09, reflect(ray, normal).y);
   let clear = body * (1.0 - skyView * fresnel(-dot(normal, ray))) + specular;
@@ -556,7 +579,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let clusters = density * (1.0 - gaps) * mix(0.09, 0.9, supply);
   let threads = lace * (fringe + 0.79 * sqrt(breaker)) * mix(0.42, 1.0, supply);
   let foam = clamp(clusters + threads + 0.24 * rim * uprush, 0.0, 1.0);
-  let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
+  let white = (ambient(vec3f(0.18, 0.21, 0.26)) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
             * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
   return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, foam), cover);
 }
@@ -596,7 +619,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
     color = sand(ray, hit, p, wet, 0.0, width, footprint, quality, light);
   }
   if (cover > 0.0 && !skipSea) {
-    color = mix(color, sea(ray, p, time, edge, eye.y, footprint, pixel, quality, light), cover);
+    color = mix(color, sea(vec3f(hit.x, 0, hit.y), ray, p, time, edge, eye.y, footprint, pixel, quality, light), cover);
   }
   if (abs(edge) < 0.65) {
     let bubbles = field(p * 118.0, width * 118.0).x;
@@ -605,23 +628,27 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
               * (1.0 - smoothstep(0.04, 0.65, edge));
     let fringe = smoothstep(-0.28, 0.19, lace + coast + 0.34 * wash);
     let foam = clamp((rim * (0.22 + fringe) + rafts) * (0.69 + bubbles), 0.0, 1.0);
-    color = mix(color, vec3f(0.51, 0.38, 0.26) * mix(0.48, 1.0, light), foam);
+    color = mix(color, ambient(vec3f(0.245, 0.182, 0.125)) + light * vec3f(0.265, 0.198, 0.135), foam);
   }
   return aerial(mix(color * (1.0 - 0.92 * contact), local, weight), ray, distanceM, hit, quality);
 }
 
 fn aerial(color: vec3f, ray: vec3f, distanceM: f32, hit: vec2f, quality: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let spread = 0.13 * max(0.0, distanceM - 12.0);
   let land = 1.0 - smoothstep(-1.5 - spread, spread, hit.x);
   let seaMist = 0.19 * (1.0 - exp(-distanceM * 0.003));
   let mist = mix(seaMist, 1.0 - exp(-distanceM * 0.021), land);
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
   var haze = vec3f(0.034, 0.037, 0.045) + vec3f(0.115, 0.044, 0.015) * glow;
+  let twilight = vec3f(0.012, 0.016, 0.026) + vec3f(0.032, 0.009, 0.004) * glow;
+  haze = select(mix(twilight, haze, daylight()), vec3f(0.125, 0.147, 0.16) * (0.16 + 0.84 * daylight()), overcast());
   if (land > 0.0 && distanceM > 32.0) {
     let horizon = normalize(vec3f(ray.x, -grade * ray.x, ray.z));
     haze = mix(haze, atmosphere(horizon, 10 + 3 * i32(quality)), land * smoothstep(32.0, 180.0, distanceM));
   }
-  return mix(color, haze, mist);
+  let desaturation = select(0.62 * (1.0 - daylight()), 0.68, overcast());
+  return mix(muted(color, desaturation), haze, mist);
 }
 
 // A solid field keeps mineral grains round on steep and overhanging faces.
@@ -637,6 +664,7 @@ fn mineral(p: vec3f, width: f32) -> vec4f {
 }
 
 fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pixel: f32, quality: f32) -> vec3f {
+  let sun = frame.solar.xyz;
   let distanceM = distance(p, eye);
   let ray = (p - eye) / distanceM;
   let width = pixel * distanceM * inverseSqrt(max(0.12, abs(dot(ray, normal))));
@@ -678,13 +706,13 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
   }
   let texture = max(0.17, 1.0 + 0.52 * cracks.x + 1.02 * flecks);
   let light = visibility(p, normal, quality);
-  let skyLight = vec3f(0.245, 0.274, 0.335) * (0.63 + 0.37 * n.y);
+  let skyLight = ambient(vec3f(0.245, 0.274, 0.335)) * (0.63 + 0.37 * n.y);
   let direct = 3.4 * sunlight * light * max(0.0, dot(n, sun));
   let aboveBed = p.y - max(0.0, bed(p.xz).x);
   let occlusion = mix(0.37, 1.0, smoothstep(0.0, select(0.012, 0.087, kind < 0.5), aboveBed));
   var result = albedo * texture * (skyLight + direct);
   if (wet > 0.0) {
-    result += wet * reflection(ray, n, 0.092 + 0.081 * (1.0 - wet), quality, light);
+    result += wet * reflection(p, ray, n, 0.092 + 0.081 * (1.0 - wet), quality, light);
   }
   if (runoff > 0.0) {
     let fall = vec3f(water.y, -0.85, water.z);
@@ -692,9 +720,9 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
     let streak = carried(vec2f(p.x + 0.73 * p.z, p.y) * vec2f(51, 12),
                          vec2f(along.x + 0.73 * along.z, along.y) * vec2f(51, 12), frame.settings.x, width * 51.0);
     let film = normalize(normal + 0.13 * along * streak.z + 0.06 * tangent);
-    let glint = reflection(ray, film, 0.032, quality, light);
+    let glint = reflection(p, ray, film, 0.032, quality, light);
     let air = (0.3 + 0.7 * water.w) * smoothstep(0.1, 0.45, streak.x + 0.4 * grit.x);
-    result += runoff * (glint + air * (vec3f(0.16, 0.18, 0.23) + 0.3 * light * sunlight));
+    result += runoff * (glint + air * (ambient(vec3f(0.16, 0.18, 0.23)) + 0.3 * light * sunlight));
   }
   return aerial(result * occlusion, ray, distanceM, p.xz, quality);
 }

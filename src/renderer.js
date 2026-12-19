@@ -1,6 +1,7 @@
 import { defaultDirection, defaultWind } from "./controls.js";
 import { contactSize, shoreGeometry, vertexFloats } from "./objects.js";
 import { sceneWGSL } from "./scene.js";
+import { cloudNoise, sunDirection } from "./weather.js";
 import { createSwash } from "./swash.js";
 
 const tiers = {
@@ -60,6 +61,7 @@ struct Frame {
   viewport: vec4f,
   settings: vec4f,
   wind: vec4f,
+  solar: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -242,7 +244,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     pipeline(effects, "display", { format }),
   ]);
   const uniform = device.createBuffer({
-    size: 64,
+    size: 80,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const sampler = device.createSampler({
@@ -280,17 +282,20 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     format: depthStencil.format,
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }).createView();
-  const encoder = device.createCommandEncoder();
-  const pass = encoder.beginRenderPass({
-    colorAttachments: [],
-    depthStencilAttachment: {
-      view: shadow, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "store",
-    },
-  });
-  pass.setPipeline(sunlight);
-  drawGeometry(pass, geometry.indices.length);
-  pass.end();
-  device.queue.submit([encoder.finish()]);
+  const lightCamera = bindings(sunlight, { buffer: uniform });
+  let shadowElevation;
+  function drawShadows(encoder) {
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [],
+      depthStencilAttachment: {
+        view: shadow, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "store",
+      },
+    });
+    pass.setPipeline(sunlight);
+    pass.setBindGroup(0, lightCamera);
+    drawGeometry(pass, geometry.indices.length);
+    pass.end();
+  }
 
   const compare = device.createSampler({ compare: "less-equal", minFilter: "linear", magFilter: "linear" });
   const contacts = device.createTexture({
@@ -325,7 +330,7 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     device.queue.writeTexture({ texture: terrain }, ground, { bytesPerRow: 4 * width }, size);
     device.queue.writeBuffer(grid, 0, new Float32Array([x0, z0, spacing, 0]));
   }
-  const fields = [sampler, flow.createView(), { buffer: grid }, terrain.createView()];
+  const fields = [sampler, flow.createView(), { buffer: grid }, terrain.createView(), ...cloudNoise(device)];
   const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), ...fields);
   const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare, null, ...fields);
 
@@ -396,12 +401,14 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
     fov = 0,
     wind = defaultWind,
     direction = defaultDirection,
+    sun = 5,
+    clouds = "clear",
     frozen = false,
   }) {
     if (failure) throw failure;
     resize();
     if (swash.update({ time, seed, wind, direction, distance, frozen })) uploadSwash();
-    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction];
+    const pose = [yaw, pitch, height, distance, seed, offshore, fov, wind, direction, sun, clouds];
     if (!previous || pose.some((value, i) => value !== previous[i])) {
       count = phase = 0;
       previous = pose;
@@ -433,10 +440,16 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
         direction * (Math.PI / 180),
         offshore,
         fov,
+        ...sunDirection(sun),
+        clouds === "overcast" ? 2 : clouds === "scattered" ? 1 : 0,
       ]),
     );
 
     const encoder = device.createCommandEncoder();
+    if (sun !== shadowElevation) {
+      drawShadows(encoder);
+      shadowElevation = sun;
+    }
     function draw(program, view, group) {
       const pass = encoder.beginRenderPass({
         colorAttachments: [

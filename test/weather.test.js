@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+test("sun, cloud cover and moving shadows reach the beach and sea", { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch({
+    args: [
+      "--enable-unsafe-webgpu",
+      "--use-angle=swiftshader",
+      "--enable-features=Vulkan",
+      "--use-vulkan=swiftshader",
+      "--disable-vulkan-surface",
+      "--disable-gpu-compositing",
+    ],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.route("http://localhost/", (route) =>
+      route.fulfill({ contentType: "text/html", body: '<canvas width="160" height="90"></canvas>' }),
+    );
+    await page.route(/^http:\/\/localhost\/src\/[\w-]+\.js$/, (route) => {
+      const { pathname } = new URL(route.request().url());
+      return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
+    });
+    await page.goto("http://localhost/");
+    const { day, dusk, grey, restored, early, later, motion } = await page.evaluate(async () => {
+      const { createRenderer } = await import("/src/renderer.js");
+      const { Camera, viewOptions } = await import("/src/controls.js");
+      const canvas = document.querySelector("canvas");
+      const renderer = await createRenderer(canvas, "low");
+      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d", { willReadFrequently: true });
+      const { seed } = viewOptions("?seed=8");
+      const camera = new Camera();
+      function patch(x, y, width, height) {
+        const { data } = copy.getImageData(x, y, width, height);
+        const rgb = [0, 0, 0];
+        for (let i = 0; i < data.length; i += 4) {
+          for (let c = 0; c < 3; c++) rgb[c] += data[i + c];
+        }
+        return rgb.map((sum) => sum / (width * height));
+      }
+      async function render(time, sun, clouds) {
+        renderer.render({ ...camera, seed, time, sun, clouds, wind: 6, direction: 250, frozen: true });
+        copy.drawImage(canvas, 0, 0);
+        await renderer.done();
+        return {
+          sky: patch(0, 0, 160, 26),
+          beach: patch(0, 49, 25, 15),
+          glitter: patch(95, 40, 6, 8),
+          wash: patch(60, 57, 37, 30),
+        };
+      }
+      async function sky(time, wind) {
+        renderer.render({ ...camera, pitch: 0.8, seed, time, wind, clouds: "scattered", frozen: true });
+        copy.drawImage(canvas, 0, 0);
+        await renderer.done();
+        return copy.getImageData(0, 0, 160, 90).data;
+      }
+      async function motion() {
+        const initial = await sky(12, 6);
+        const shifted = await sky(12, 9);
+        const sameDistance = await sky(18, 6);
+        function difference(other) {
+          let total = 0;
+          for (let i = 0; i < shifted.length; i++) total += Math.abs(shifted[i] - other[i]);
+          return total / shifted.length;
+        }
+        return { moved: difference(initial), matched: difference(sameDistance) };
+      }
+      return {
+        day: await render(12, 5, "clear"),
+        dusk: await render(12, -3, "clear"),
+        grey: await render(12, 5, "overcast"),
+        early: await render(12, 5, "scattered"),
+        restored: await render(12, 5, "clear"),
+        later: { clouds: await render(18, 5, "scattered"), clear: await render(18, 5, "clear") },
+        motion: await motion(),
+      };
+    });
+
+    assert.ok(motion.moved > 3, "the sky changes with wind speed");
+    assert.ok(motion.matched < 1, "equal wind travel gives the same clouds");
+    assert.deepEqual(restored, day, "changing weather clears the previous temporal samples");
+    for (const region of ["sky", "beach", "glitter", "wash"]) {
+      assert.ok(dusk[region][0] < 0.8 * day[region][0], region + " darkens at dusk");
+      assert.ok(Math.max(...grey[region]) - Math.min(...grey[region]) < 20, region + " loses colour under full cover");
+    }
+    // Compare the same waves in each pair so moving water cannot masquerade as moving shade.
+    for (const region of ["beach", "glitter"]) {
+      const first = day[region][0] - early[region][0];
+      const second = later.clear[region][0] - later.clouds[region][0];
+      assert.ok(second > first + 15, region + " passes into shadow");
+    }
+  } finally {
+    await browser.close();
+  }
+});
