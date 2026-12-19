@@ -96,11 +96,16 @@ fn cloudShadow(p: vec3f, quality: f32) -> f32 {
 
 // Integrate through the same slab along view and reflection rays. Light
 // entering each sample is attenuated on the path toward the low sun.
-fn cloudSky(air: vec3f, origin: vec3f, ray: vec3f, count: i32) -> vec3f {
-  if (frame.solar.w == 0.0 || ray.y <= 0.018) { return air; }
+fn cloudLayer(background: vec3f, origin: vec3f, ray: vec3f, limit: f32, count: i32) -> vec3f {
+  if (frame.solar.w == 0.0 || abs(ray.y) <= 0.018) { return background; }
+  let bottom = (base - origin.y) / ray.y;
+  let top = (base + thickness - origin.y) / ray.y;
+  let entry = max(0.0, min(bottom, top));
+  let exit = min(limit, max(bottom, top));
+  if (entry >= exit) { return background; }
   let sun = frame.solar.xyz;
-  let start = cloudOrigin(origin) + ray * ((base - origin.y) / ray.y);
-  let step = ray * (thickness / (ray.y * f32(count)));
+  let start = cloudOrigin(origin) + ray * entry;
+  let step = ray * ((exit - entry) / f32(count));
   let jitter = 0.5 + frame.viewport.z;
   let phase = 1.0 / (1.1 - min(1.0, dot(sun, ray)));
   let sunshine = vec3f(1.0, 0.49, 0.17) * (0.32 + 0.135 * phase) * directSun();
@@ -126,6 +131,11 @@ fn cloudSky(air: vec3f, origin: vec3f, ray: vec3f, count: i32) -> vec3f {
       if (transmission < 0.015) { break; }
     }
   }
-  return mix(air, light + transmission * air, smoothstep(0.018, 0.071, ray.y));
+  return mix(background, light + transmission * background, smoothstep(0.018, 0.071, abs(ray.y)));
+}
+
+fn cloudSky(air: vec3f, origin: vec3f, ray: vec3f, count: i32) -> vec3f {
+  if (ray.y <= 0.0) { return air; }
+  return cloudLayer(air, origin, ray, 1e9, count);
 }
 `;

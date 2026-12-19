@@ -24,7 +24,7 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
       return route.fulfill({ path: fileURLToPath(new URL(".." + pathname, import.meta.url)) });
     });
     await page.goto("http://localhost/");
-    const { day, dusk, grey, restored, early, later, motion, wind } = await page.evaluate(async () => {
+    const { day, dusk, grey, restored, early, later, motion, overhead, wind } = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
       const canvas = document.querySelector("canvas");
@@ -77,6 +77,29 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
           integrated: advanced.every((value, i) => value === expected[i]),
         };
       }
+      async function overhead() {
+        async function water(time, clouds) {
+          renderer.render({ ...new Camera("cloud-shadows"), seed, time, clouds, wind: 6, frozen: true });
+          copy.drawImage(canvas, 0, 0);
+          await renderer.done();
+          return copy.getImageData(0, 0, 160, 90).data;
+        }
+        const clear = await water(12, "clear");
+        const early = await water(12, "scattered");
+        const later = await water(18, "scattered");
+        const laterClear = await water(18, "clear");
+        let bright = 0;
+        let moved = 0;
+        let dark = 0;
+        for (let i = 1; i < early.length; i += 4) {
+          if (early[i] < 110) dark++;
+          if (early[i] > 160 && early[i] > clear[i] + 50) {
+            bright++;
+            if (later[i] < laterClear[i] + 15 && early[i] > later[i] + 50) moved++;
+          }
+        }
+        return { bright, moved, dark };
+      }
       async function windResponse() {
         // Keep the breaking waves, whitecaps and camera identical in the control.
         const baseline = document.body.appendChild(canvas.cloneNode());
@@ -124,10 +147,14 @@ test("sun, cloud cover, moving shadows and wind reach the beach and sea", { time
         restored: await render(12, 5, "clear"),
         later: { clouds: await render(18, 5, "scattered"), clear: await render(18, 5, "clear") },
         motion: await motion(),
+        overhead: await overhead(),
         wind: await windResponse(),
       };
     });
 
+    assert.ok(overhead.bright > 500, "clouds brighten the downward view above clear water");
+    assert.ok(overhead.dark > 3000, "darker sea remains visible between the clouds");
+    assert.ok(overhead.moved > 100, "moving clouds reveal the sea below");
     const { moderate, strong } = wind;
     assert.deepEqual(moderate.crest, moderate.control, "no spindrift in a moderate breeze");
     assert.ok(strong.crest[1] > strong.control[1] + 20, "spray catches light above the breaking crest");

@@ -1,3 +1,6 @@
+import { groundHeight } from "./shore.js";
+import { studies } from "./studies.js";
+
 export const defaultWind = 6;
 export const defaultDirection = 250;
 
@@ -32,12 +35,26 @@ export function viewOptions(search) {
 
 const degree = Math.PI / 180;
 const standing = 1.65;
+const washLine = -2.2;
 
 export class Camera {
+  #stance = standing;
   height = standing;
   distance = 0;
 
   constructor(view) {
+    if (Object.hasOwn(studies, view)) {
+      const { yaw, pitch, fov, offshore, distance, height } = studies[view].camera;
+      this.yaw = yaw * degree;
+      this.pitch = pitch * degree;
+      this.fov = fov * degree;
+      this.offshore = offshore;
+      this.distance = distance;
+      this.height = height;
+      this.#stance = height === standing ? standing : null;
+      return;
+    }
+
     const sea = view === "sea" || view === true;
     this.yaw = (sea ? 20 : 7) * degree;
     this.pitch = (sea ? -4 : -6) * degree;
@@ -48,12 +65,12 @@ export class Camera {
       this.distance = 0.85;
       this.toggleHeight();
     } else if (view === "swash") {
-      this.offshore = -2.2;
+      this.offshore = washLine;
       this.yaw = 18 * degree;
       this.pitch = -9 * degree;
       this.toggleHeight();
     } else if (view === "wet") {
-      this.offshore = -2.2;
+      this.offshore = washLine;
       this.distance = -2.6;
       this.yaw = 8 * degree;
       this.pitch = -20.25 * degree;
@@ -69,9 +86,19 @@ export class Camera {
     }
   }
 
+  get isStanding() {
+    return this.#stance === standing;
+  }
+
+  #placeEye() {
+    const ground = this.offshore < washLine ? groundHeight(this.offshore, this.distance) : 0;
+    this.height = ground + this.#stance;
+  }
+
   toggleHeight() {
-    this.height = this.height === standing ? 0.2 : standing;
-    return this.height === standing;
+    this.#stance = this.isStanding ? 0.2 : standing;
+    this.#placeEye();
+    return this.isStanding;
   }
 
   look(right, up) {
@@ -89,6 +116,7 @@ export class Camera {
     const forward = held.has("KeyW") || held.has("forward");
     const backward = held.has("KeyS") || held.has("backward");
     this.distance += (forward - backward) * 1.8 * dt;
+    if (forward !== backward && this.#stance !== null) this.#placeEye();
   }
 }
 
@@ -122,7 +150,7 @@ export function bindControls(canvas, camera, invalidate, options) {
   let drag = null;
   const crouch = document.querySelector("#crouch");
   function updateHeightLabel() {
-    crouch.querySelector("span").textContent = camera.height === standing ? "Crouch" : "Stand";
+    crouch.querySelector("span").textContent = camera.isStanding ? "Crouch" : "Stand";
   }
   updateHeightLabel();
   crouch.addEventListener("click", () => {

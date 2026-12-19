@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Camera, viewOptions } from "../src/controls.js";
+import { bedHeight } from "../src/shore.js";
+import { studies } from "../src/studies.js";
 
 test("time zero freezes, omitted or invalid time stays live, and only known tiers override", () => {
   const live = viewOptions("");
@@ -168,4 +171,81 @@ test("walking is time based, cancels in opposing directions and caps stalls", ()
   assert.equal(eye.distance, distance);
   eye.step(forward, 30);
   assert.ok(eye.distance - distance < 0.1);
+});
+
+test("each look target has a replayable recipe and a movable live view", () => {
+  const targets = JSON.parse(readFileSync(new URL("../docs/look-targets.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(studies).sort(), Object.keys(targets).sort());
+  const degree = Math.PI / 180;
+  for (const [view, { camera, query }] of Object.entries(studies)) {
+    const options = viewOptions(new URLSearchParams({ view, ...query }).toString());
+    assert.equal(options.time, query.t, view);
+    assert.ok(Number.isFinite(query.t), view);
+    assert.ok(String(query.seed ?? "").trim(), view);
+    assert.equal(options.seed, viewOptions("?seed=" + encodeURIComponent(query.seed)).seed, view);
+    for (const key of ["sun", "clouds", "wind", "direction"]) {
+      assert.equal(options[key], query[key], view);
+    }
+
+    const eye = new Camera(options.view);
+    assert.deepEqual({ ...eye }, {
+      ...camera, yaw: camera.yaw * degree, pitch: camera.pitch * degree, fov: camera.fov * degree,
+    }, view);
+    assert.ok(Object.values(eye).every(Number.isFinite), view);
+    assert.ok(eye.height > 0 && eye.fov > 0 && eye.fov < Math.PI, view);
+    const live = viewOptions("?view=" + view);
+    assert.equal(live.time, null, view);
+    const start = new Camera(live.view);
+    assert.deepEqual(eye, start, view);
+    eye.step(new Set(["KeyW", "ArrowRight", "ArrowUp"]), 0.05);
+    assert.ok(eye.distance > start.distance && eye.yaw > start.yaw && eye.pitch > start.pitch, view);
+    eye.toggleHeight();
+    assert.notEqual(eye.height, start.height, view);
+    assert.deepEqual(new Camera(view), start, view);
+  }
+});
+
+test("inland studies keep standing and crouching eyes above the sand and bluff while walking", () => {
+  const forward = new Set(["KeyW"]);
+  const backward = new Set(["KeyS"]);
+  for (const view of ["malibu-coast", "postcard-golden-hour"]) {
+    const eye = new Camera(view);
+    const start = studies[view].camera;
+    eye.step(forward, 0.05);
+    assert.equal(eye.height, start.height);
+    eye.step(backward, 0.05);
+    assert.equal(eye.toggleHeight(), true);
+    const upright = eye.height;
+    assert.ok(upright >= bedHeight(eye.offshore, eye.distance) + 1.65);
+    assert.equal(eye.toggleHeight(), false);
+    assert.ok(Math.abs(upright - eye.height - 1.45) < 1e-10);
+
+    const steps = Math.round((140 - start.distance) / 0.09);
+    for (let i = 0; i < steps; i++) {
+      eye.step(forward, 0.05);
+      assert.ok(eye.height >= bedHeight(eye.offshore, eye.distance) + 0.2);
+    }
+    assert.ok(Math.abs(eye.distance - 140) < 0.05);
+    assert.equal(eye.isStanding, false);
+    // At (-32, 140) the bluff rises to 2.48 m, well above the sand.
+    if (view === "postcard-golden-hour") assert.ok(Math.abs(eye.height - 2.68) < 0.01);
+    assert.equal(eye.toggleHeight(), true);
+    if (view === "postcard-golden-hour") assert.ok(Math.abs(eye.height - 4.13) < 0.01);
+
+    for (let i = 0; i < steps; i++) {
+      eye.step(backward, 0.05);
+      assert.ok(eye.height >= bedHeight(eye.offshore, eye.distance) + 1.65);
+    }
+    assert.equal(eye.isStanding, true);
+    assert.ok(Math.abs(eye.height - upright) < 1e-10);
+    assert.equal(eye.toggleHeight(), false);
+    assert.ok(Math.abs(upright - eye.height - 1.45) < 1e-10);
+  }
+});
+
+test("study names only select poses and leave URL settings to the viewer", () => {
+  const search = "?t=0&seed=malibu&sun=-1&clouds=clear&wind=0&direction=180";
+  const view = "overcast";
+  assert.deepEqual(viewOptions(search + "&view=" + view), { ...viewOptions(search), view });
+  assert.deepEqual(new Camera("constructor"), new Camera());
 });
