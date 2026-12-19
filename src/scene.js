@@ -259,7 +259,7 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let flecks = field(turn * (projected * 297.0 - 1.9 * driftRate) + shiftRate, 297.0 * angularWidth);
   let grain = field(projected * 558.0 - 2.7 * driftRate + shiftRate + 0.24 * flecks.x, 558.0 * angularWidth);
   let distant = smoothstep(0.003, 0.14, span);
-  let facets = 0.22 * group.yz + 0.21 * (transpose(turn) * flecks.yz) + 0.22 * grain.yz;
+  let facets = 0.245 * group.yz + 0.2 * (transpose(turn) * flecks.yz) + 0.15 * grain.yz;
   let crossRay = vec2f(ray.z, -ray.x);
   let spread = facets + 0.7 * crossRay * dot(facets, crossRay);
   let ripples = basis * fine * resolved + spread * (0.19 + 0.81 * distant);
@@ -269,8 +269,8 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let transmitted = smoothstep(0.04, 0.2, face) * smoothstep(-0.09, 0.18, h)
                   * smoothstep(0.2, 0.95, dot(ray.xz, sun.xz))
                   * smoothstep(-0.12, 0.17, dot(slope, sun.xz));
-  let body = vec3f(0.001, 0.0038, 0.0074) * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
-  let water = body + vec3f(0.003, 0.037, 0.018) * transmitted;
+  let body = vec3f(0.0036, 0.0051, 0.0063) * (0.94 + 0.56 * chop.x + 0.36 * flecks.x);
+  let water = body + vec3f(0.009, 0.045, 0.02) * transmitted;
   let bottom = vec3f(0.057, 0.027, 0.012) * (1.0 + 0.72 * chop.x);
 
   let reflected = reflect(ray, normal);
@@ -278,17 +278,18 @@ fn sea(ray: vec3f, p: vec2f, time: f32, edge: f32, eyeHeight: f32, footprint: f3
   let environment = atmosphere(skyRay, 5 + i32(quality));
   let viewCos = max(0.0, -dot(normal, ray));
   let visible = smoothstep(-0.045, 0.12, reflected.y);
-  let skyLight = environment * fresnel(viewCos) * visible * mix(0.94, 0.024, depth);
+  let skyTint = mix(vec3f(0.94), vec3f(0.044, 0.035, 0.025), depth);
+  let skyLight = environment * fresnel(viewCos) * visible * skyTint;
 
   // The specular half vector gives the slope a facet needs to reflect
   // the sun. Fold unresolved slope variance into the solar reflection.
   let required = (ray.xz - sun.xz) / (sun.y + down);
   let error = slope - required;
-  let roughness = 0.008 + strength * (0.016 + 0.027 * distant);
+  let roughness = 0.009 + strength * (0.024 + 0.065 * distant);
   let variance = roughness * roughness;
-  let specular = exp(-dot(error, error) / variance) * 0.00096 / (variance * (0.15 + viewCos));
+  let specular = exp(-dot(error, error) / variance) * 0.00132 / (variance * (0.15 + viewCos));
   let glitter = 9.0 * specular / (9.0 + specular) * smoothstep(0.0, 0.005, -ray.y);
-  return mix(bottom, water, depth) + skyLight + vec3f(1.0, 0.32, 0.052) * glitter;
+  return mix(bottom, water, depth) + skyLight + vec3f(1.0, 0.24, 0.02) * glitter;
 }
 
 fn radiance(ray: vec3f, eye: vec3f, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
