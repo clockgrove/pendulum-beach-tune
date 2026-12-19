@@ -2,9 +2,9 @@
 // The query freezes a study for comparison. Its view alone stays live.
 export const studies = {
   "swash-foam": {
-    camera: { offshore: -1.16, distance: -2.38, height: 0.7, yaw: 133.68, pitch: -49.43, fov: 47.6 },
-    query: { t: 11.5, seed: 8, sun: 5, clouds: "overcast", wind: 6, direction: 250 },
-    photography: { exposure: 0.565, balance: [1.19, 1, 1.16] },
+    camera: { offshore: -2.43766, distance: 9.57055, height: 0.85, yaw: 118.61, pitch: -54.43, fov: 41.54 },
+    query: { t: 3, seed: 8, sun: 5, clouds: "overcast", wind: 6, direction: 250 },
+    photography: { exposure: -0.15, balance: [1.1, 1, 1.05] },
   },
   "sand-caustics": {
     camera: { offshore: 1.88, distance: -1, height: 0.45, yaw: 92.54, pitch: -69.8, fov: 42.73 },
@@ -37,9 +37,9 @@ export const studies = {
     photography: { exposure: 0.12, balance: [1.13, 1, 0.92] },
   },
   "shells-pebbles": {
-    camera: { offshore: -1.125, distance: 5, height: 0.45, yaw: -85.64, pitch: -76.2, fov: 24.61 },
+    camera: { offshore: -1.33502, distance: 5.08845, height: 0.45, yaw: 121, pitch: -82, fov: 23 },
     query: { t: 8, seed: 8, sun: 5, clouds: "clear", wind: 2, direction: 250 },
-    photography: { exposure: 0.31, balance: [1.16, 1, 0.97] },
+    photography: { exposure: -0.1, balance: [1.13, 1, 0.97] },
   },
   "wave-face": {
     camera: { offshore: 12.5, distance: 11.44, height: 1.35, yaw: 40, pitch: -9.4, fov: 11 },
