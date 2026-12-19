@@ -43,7 +43,11 @@ for (const [i, shot] of shots.entries()) {
 const timingLine = shots.at(-1).console.find(message => message.includes("sea timing "));
 assert.ok(timingLine, "Missing GPU timing report");
 const timing = JSON.parse(timingLine.split("sea timing ")[1]);
-assert.doesNotMatch(timing.adapter, /swiftshader|llvmpipe/i);
+assert.equal(timing.isFallbackAdapter, false, "Full renderer must report a non-fallback adapter");
+assert.equal(timing.baselineIsFallbackAdapter, false, "Baseline must report a non-fallback adapter");
+for (const name of [timing.adapter, timing.baselineAdapter]) {
+  assert.doesNotMatch(name, /swiftshader|llvmpipe/i);
+}
 
 const targets = JSON.parse(readFileSync("docs/look-targets.json", "utf8"));
 const look = {};

@@ -321,5 +321,12 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
 
   const info = adapter.info;
   const name = info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(" ");
-  return { adapter: name || "WebGPU", tier, samples, render, done };
+  return {
+    adapter: name || "WebGPU",
+    isFallbackAdapter: info?.isFallbackAdapter,
+    tier,
+    samples,
+    render,
+    done,
+  };
 }

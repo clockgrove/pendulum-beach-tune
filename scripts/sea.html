@@ -10,6 +10,7 @@
 <script type="module">
   import { Camera, viewOptions } from "../src/controls.js";
   import { createRenderer } from "../src/renderer.js";
+  import { replay } from "./replay.js";
 
   const query = new URLSearchParams(location.search);
   const { seed, tier, sea, wind, direction } = viewOptions(location.search);
@@ -49,6 +50,9 @@
     }
     const result = {
       adapter: full.adapter,
+      isFallbackAdapter: full.isFallbackAdapter,
+      baselineAdapter: baseline.adapter,
+      baselineIsFallbackAdapter: baseline.isFallbackAdapter,
       pairs: difference.length,
       medianFullMs: median(withSea),
       medianBaselineMs: median(withoutSea),
@@ -59,13 +63,7 @@
     document.body.appendChild(document.createElement("pre")).textContent =
       "1920 × 1080 · " + tier + " · " + wind + " m/s\n" + JSON.stringify(result, null, 2);
   } else {
-    const offset = Number(query.get("offset"));
-    if (!Number.isInteger(offset) || offset < 0 || offset > 8) throw new Error("Invalid frame offset");
-    // Offset zero ends at t=12. Keep the live, eight-sample history across frames.
-    for (let i = -15; i <= offset; i++) {
-      await new Promise(requestAnimationFrame);
-      await draw(full, 12 + i / 30);
-    }
+    await replay(full, view, Number(query.get("offset")));
   }
   window.beachReady = true;
 </script>
