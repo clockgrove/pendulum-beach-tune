@@ -1,0 +1,229 @@
+{
+  "swash-foam": {
+    "regions": {
+      "foam rim": { "box": [0.34, 0.76, 0.36, 0.79], "rgb": [221.04, 225.81, 242.23], "tolerance": 12 },
+      "bare sand": { "box": [0.65, 0.71, 0.85, 0.89], "rgb": [147.66, 132.44, 122.81], "tolerance": 12 },
+      "wash": { "box": [0.1, 0.15, 0.25, 0.28], "rgb": [97.09, 95.53, 89.68], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["foam rim", "bare sand"], "value": 3.1238, "tolerance": 0.62476 },
+      { "between": ["foam rim", "wash"], "value": 6.4393, "tolerance": 1.28786 }
+    ],
+    "features": [
+      { "name": "foam cell opening", "metric": "width", "axis": "x", "at": 0.498, "from": 0.13, "to": 0.184, "threshold": 0.45, "polarity": "dark", "value": 0.033594, "tolerance": 0.0083985 },
+      { "name": "swash rim", "metric": "width", "axis": "y", "at": 0.335, "from": 0.738, "to": 0.86, "threshold": 0.55, "polarity": "bright", "value": 0.048066, "tolerance": 0.0120165 }
+    ]
+  },
+  "sand-caustics": {
+    "regions": {
+      "lit ridge": { "box": [0.388, 0.21, 0.397, 0.23], "rgb": [220.13, 205.23, 172.03], "tolerance": 12 },
+      "cell interior": { "box": [0.34, 0.19, 0.37, 0.22], "rgb": [141.1, 127.59, 104.92], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["lit ridge", "cell interior"], "value": 2.844, "tolerance": 0.5688 }
+    ],
+    "features": [
+      { "name": "caustic cells", "metric": "spacing", "axis": "x", "at": 0.21, "from": 0.01, "to": 0.56, "threshold": 0.46, "polarity": "bright", "minRun": 0.0015, "value": 0.111523, "tolerance": 0.02788075 }
+    ]
+  },
+  "dry-sand-ripples": {
+    "regions": {
+      "sunlit sand": { "box": [0.505, 0.55, 0.533, 0.58], "rgb": [144, 112.22, 73.1], "tolerance": 12 },
+      "ripple shadow": { "box": [0.556, 0.55, 0.565, 0.58], "rgb": [82.7, 68.14, 55.67], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["sunlit sand", "ripple shadow"], "value": 2.6974, "tolerance": 0.53948 }
+    ],
+    "features": [
+      { "name": "ripple shadows", "metric": "spacing", "axis": "x", "at": 0.55, "from": 0, "to": 0.75, "threshold": 0.1, "polarity": "dark", "minRun": 0.01, "value": 0.124219, "tolerance": 0.03105475 }
+    ]
+  },
+  "swash-eye": {
+    "regions": {
+      "golden reflection": { "box": [0.45, 0.71, 0.53, 0.76], "rgb": [218.28, 176.69, 86.4], "tolerance": 12 },
+      "breaking foam": { "box": [0.345, 0.77, 0.38, 0.8], "rgb": [102.74, 85.28, 67.46], "tolerance": 12 },
+      "sand": { "box": [0.04, 0.82, 0.15, 0.94], "rgb": [88.63, 68.5, 48.15], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["golden reflection", "breaking foam"], "value": 4.49, "tolerance": 0.898 },
+      { "between": ["golden reflection", "sand"], "value": 7.4843, "tolerance": 1.49686 }
+    ],
+    "features": [
+      { "name": "breaking swash", "metric": "width", "axis": "y", "at": 0.36, "from": 0.68, "to": 0.92, "threshold": 0.245, "polarity": "dark", "value": 0.138696, "tolerance": 0.034674 }
+    ]
+  },
+  "wet-sand-sheen": {
+    "regions": {
+      "sky reflection": { "box": [0.32, 0.24, 0.44, 0.29], "rgb": [202.3, 193.29, 170.12], "tolerance": 12 },
+      "draining sand": { "box": [0.15, 0.84, 0.43, 0.95], "rgb": [97.82, 81.59, 72.33], "tolerance": 12 },
+      "sky": { "box": [0.32, 0.07, 0.44, 0.13], "rgb": [222.34, 204.83, 174.49], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["sky reflection", "draining sand"], "value": 5.936, "tolerance": 1.1872 },
+      { "between": ["sky reflection", "sky"], "value": 0.8641, "tolerance": 0.17282 }
+    ],
+    "features": [
+      { "name": "foam edge", "metric": "width", "axis": "y", "at": 0.8, "from": 0.28, "to": 0.38, "threshold": 0.433, "polarity": "dark", "value": 0.0375, "tolerance": 0.009375 }
+    ]
+  },
+  "wet-rocks": {
+    "regions": {
+      "lit water": { "box": [0.42, 0.32, 0.58, 0.38], "rgb": [186.67, 196.45, 200.7], "tolerance": 12 },
+      "wet rock": { "box": [0.5, 0.7, 0.68, 0.86], "rgb": [52.95, 49.33, 46.27], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["lit water", "wet rock"], "value": 17.1357, "tolerance": 3.42714 }
+    ],
+    "features": [
+      { "name": "rock spur", "metric": "width", "axis": "x", "at": 0.59, "from": 0.61, "to": 0.819, "threshold": 0.116, "polarity": "dark", "value": 0.078125, "tolerance": 0.01953125 }
+    ]
+  },
+  "rock-life": {
+    "regions": {
+      "barnacles": { "box": [0.458, 0.507, 0.492, 0.531], "rgb": [165.46, 159.16, 153.12], "tolerance": 12 },
+      "seaweed": { "box": [0.53, 0.621, 0.57, 0.663], "rgb": [69.32, 58.24, 50.17], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["barnacles", "seaweed"], "value": 5.9643, "tolerance": 1.19286 }
+    ],
+    "features": [
+      { "name": "barnacle patch", "metric": "width", "axis": "y", "at": 0.454, "from": 0.443, "to": 0.59, "threshold": 0.29, "polarity": "bright", "value": 0.039301, "tolerance": 0.00982525 }
+    ]
+  },
+  "shells-pebbles": {
+    "regions": {
+      "shell": { "box": [0.535, 0.321, 0.583, 0.38], "rgb": [210.91, 213.87, 216.22], "tolerance": 12 },
+      "pebble": { "box": [0.25, 0.055, 0.31, 0.159], "rgb": [97.61, 76.82, 76.42], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["shell", "pebble"], "value": 7.6345, "tolerance": 1.5269 }
+    ],
+    "features": [
+      { "name": "white shell", "metric": "width", "axis": "x", "at": 0.365, "from": 0.43, "to": 0.735, "threshold": 0.43, "polarity": "bright", "value": 0.129688, "tolerance": 0.032422 }
+    ]
+  },
+  "wave-face": {
+    "regions": {
+      "green face": { "box": [0.73, 0.435, 0.86, 0.544], "rgb": [105.1, 138.13, 101.54], "tolerance": 12 },
+      "deep water": { "box": [0.15, 0.032, 0.31, 0.109], "rgb": [84.08, 108.18, 113.92], "tolerance": 12 },
+      "crest mist": { "box": [0.53, 0.22, 0.61, 0.252], "rgb": [240.51, 236.53, 233.66], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["green face", "deep water"], "value": 1.6061, "tolerance": 0.32122 },
+      { "between": ["green face", "crest mist"], "value": 0.2667, "tolerance": 0.05334 }
+    ],
+    "features": [
+      { "name": "crest spray", "metric": "width", "axis": "y", "at": 0.58, "from": 0.06, "to": 0.42, "threshold": 0.42, "polarity": "bright", "value": 0.146853, "tolerance": 0.03671325 }
+    ]
+  },
+  "lit-swell": {
+    "regions": {
+      "backlit crest": { "box": [0.425, 0.562, 0.447, 0.57], "rgb": [147.54, 100.02, 82.83], "tolerance": 12 },
+      "trough": { "box": [0.425, 0.58, 0.447, 0.592], "rgb": [64.74, 46.42, 42.61], "tolerance": 12 },
+      "horizon glow": { "box": [0.38, 0.189, 0.475, 0.214], "rgb": [253.43, 251.02, 236.54], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["backlit crest", "trough"], "value": 5.0689, "tolerance": 1.01378 },
+      { "between": ["backlit crest", "horizon glow"], "value": 0.1732, "tolerance": 0.03464 }
+    ],
+    "features": [
+      { "name": "swell crests", "metric": "spacing", "axis": "y", "at": 0.434, "from": 0.5, "to": 0.797, "threshold": 0.104, "polarity": "bright", "minRun": 0.009, "value": 0.103044, "tolerance": 0.025761 }
+    ]
+  },
+  "open-sea-glitter": {
+    "regions": {
+      "glitter path": { "box": [0.469, 0.38, 0.539, 0.445], "rgb": [119.5, 80.34, 44.53], "tolerance": 12 },
+      "side water": { "box": [0.16, 0.38, 0.23, 0.445], "rgb": [49.15, 42.15, 40.51], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["glitter path", "side water"], "value": 5.2844, "tolerance": 1.05688 }
+    ],
+    "features": [
+      { "name": "glitter bands", "metric": "spacing", "axis": "y", "at": 0.502, "from": 0.337, "to": 0.48, "threshold": 0.14, "polarity": "bright", "minRun": 0.003, "value": 0.012309, "tolerance": 0.00307725 }
+    ]
+  },
+  "cloud-shadows": {
+    "regions": {
+      "sunlit sea": { "box": [0.513, 0.87, 0.543, 0.879], "rgb": [92.81, 116.99, 143.68], "tolerance": 12 },
+      "shaded sea": { "box": [0.47, 0.833, 0.496, 0.849], "rgb": [32.61, 81.05, 123.89], "tolerance": 12 },
+      "cloud": { "box": [0.35, 0.832, 0.39, 0.865], "rgb": [197.03, 199.16, 200.47], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["sunlit sea", "shaded sea"], "value": 2.2278, "tolerance": 0.44556 },
+      { "between": ["sunlit sea", "cloud"], "value": 0.3015, "tolerance": 0.0603 }
+    ],
+    "features": [
+      { "name": "cloud shadow", "metric": "width", "axis": "x", "at": 0.844, "from": 0.42, "to": 0.54, "threshold": 0.095, "polarity": "dark", "value": 0.064062, "tolerance": 0.0160155 }
+    ]
+  },
+  "windy-sea": {
+    "regions": {
+      "breaking water": { "box": [0.36, 0.523, 0.51, 0.58], "rgb": [182.52, 192.7, 200.17], "tolerance": 12 },
+      "offshore water": { "box": [0.53, 0.02, 0.69, 0.06], "rgb": [24.85, 43.33, 59.49], "tolerance": 12 },
+      "windblown mist": { "box": [0.26, 0.085, 0.34, 0.117], "rgb": [143.68, 165.25, 183.34], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["breaking water", "offshore water"], "value": 17.1217, "tolerance": 3.42434 },
+      { "between": ["breaking water", "windblown mist"], "value": 1.5074, "tolerance": 0.30148 }
+    ],
+    "features": [
+      { "name": "blown spray", "metric": "width", "axis": "y", "at": 0.3, "from": 0.02, "to": 0.23, "threshold": 0.21, "polarity": "bright", "value": 0.063529, "tolerance": 0.01588225 }
+    ]
+  },
+  "overcast": {
+    "regions": {
+      "grey sky": { "box": [0.31, 0.16, 0.51, 0.29], "rgb": [176.42, 189.57, 183.46], "tolerance": 12 },
+      "sea": { "box": [0.743, 0.543, 0.9, 0.565], "rgb": [103.63, 128.32, 130.21], "tolerance": 12 },
+      "sand": { "box": [0.685, 0.615, 0.794, 0.64], "rgb": [87.49, 89.99, 75.49], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["grey sky", "sea"], "value": 2.4695, "tolerance": 0.4939 },
+      { "between": ["grey sky", "sand"], "value": 4.9003, "tolerance": 0.98006 }
+    ],
+    "features": [
+      { "name": "sea stack", "metric": "width", "axis": "x", "at": 0.539, "from": 0.61, "to": 0.72, "threshold": 0.14, "polarity": "dark", "value": 0.0475, "tolerance": 0.011875 }
+    ]
+  },
+  "malibu-coast": {
+    "regions": {
+      "cloud top": { "box": [0.052, 0.359, 0.252, 0.406], "rgb": [192.37, 192.61, 194.37], "tolerance": 12 },
+      "cloud base": { "box": [0.072, 0.463, 0.282, 0.519], "rgb": [115.5, 117.41, 118.93], "tolerance": 12 },
+      "blue sky": { "box": [0.726, 0.245, 0.84, 0.3], "rgb": [93.08, 136.55, 176.48], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["cloud top", "cloud base"], "value": 2.9176, "tolerance": 0.58352 },
+      { "between": ["cloud top", "blue sky"], "value": 2.3043, "tolerance": 0.46086 }
+    ],
+    "features": [
+      { "name": "cloud bank", "metric": "width", "axis": "y", "at": 0.42, "from": 0.29, "to": 0.5, "threshold": 0.57, "polarity": "bright", "value": 0.067187, "tolerance": 0.01679675 }
+    ]
+  },
+  "sky-golden-hour": {
+    "regions": {
+      "sun glow": { "box": [0.455, 0.441, 0.547, 0.501], "rgb": [253.14, 233.47, 167.75], "tolerance": 12 },
+      "upper sky": { "box": [0.455, 0.11, 0.547, 0.17], "rgb": [155.33, 172.15, 181.9], "tolerance": 12 },
+      "sea": { "box": [0.15, 0.74, 0.3, 0.82], "rgb": [47.04, 50.93, 49.36], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["sun glow", "upper sky"], "value": 2.0668, "tolerance": 0.41336 },
+      { "between": ["sun glow", "sea"], "value": 24.4954, "tolerance": 4.89908 }
+    ],
+    "features": [
+      { "name": "sun disc", "metric": "width", "axis": "x", "at": 0.505, "from": 0.427, "to": 0.59, "threshold": 0.977, "polarity": "bright", "value": 0.014844, "tolerance": 0.003711 }
+    ]
+  },
+  "postcard-golden-hour": {
+    "regions": {
+      "horizon sky": { "box": [0.141, 0.466, 0.317, 0.52], "rgb": [253.92, 249.43, 202.78], "tolerance": 12 },
+      "bay": { "box": [0.04, 0.616, 0.195, 0.664], "rgb": [134.49, 129.74, 125.18], "tolerance": 12 },
+      "sand": { "box": [0.42, 0.612, 0.477, 0.641], "rgb": [106.39, 86.5, 81.45], "tolerance": 12 }
+    },
+    "ratios": [
+      { "between": ["horizon sky", "bay"], "value": 4.1369, "tolerance": 0.82738 },
+      { "between": ["horizon sky", "sand"], "value": 8.955, "tolerance": 1.791 }
+    ],
+    "features": [
+      { "name": "headland", "metric": "width", "axis": "y", "at": 0.75, "from": 0.37, "to": 0.64, "threshold": 0.039, "polarity": "dark", "value": 0.130208, "tolerance": 0.032552 }
+    ]
+  }
+}
