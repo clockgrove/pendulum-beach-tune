@@ -140,3 +140,26 @@ test("repeated frames, seeks and walking preserve the sampled world coordinates"
   s.update({ ...view, time: 1e15 });
   checkBalance(s);
 });
+
+test("walking along a frozen wave fills new rows and restores the original sheet", () => {
+  const s = createSwash();
+  const walk = distance => s.update({ ...view, time: 5, distance });
+  const sample = (x, z) => [s.depth, s.vx, s.vz, s.breaking, s.wetness].map(a => a[at(s, x, z)]);
+  walk(0);
+  const start = sample(-1, 0);
+  assert.ok(start[0] > 0.028);
+  for (const distance of [4.1, 8.1, 12.1, 16.1]) {
+    walk(distance);
+    const z = s.z0 + 22;
+    assert.notEqual(s.vx[at(s, 1, z)], 0);
+    checkBalance(s);
+  }
+  assert.ok(s.z0 > 0);
+  for (const distance of [11.9, 7.9, 3.9, 0]) {
+    walk(distance);
+    assert.deepEqual(sample(-1, 0), start);
+    checkBalance(s);
+  }
+  s.update({ ...view, time: 5.025 });
+  checkBalance(s);
+});

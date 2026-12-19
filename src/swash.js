@@ -50,11 +50,35 @@ export function createSwash() {
   const breaking = field(), wetness = field(), speed = field();
   const dh = field(), mx = field(), mz = field(), bubbles = field();
   const state = { width, height, x0, spacing, depth, vx, vz, breaking, wetness, bed, update };
-  let tick, waves, variance, lastSeed, lastWind, lastDirection, maxSpeed;
+  const fields = [depth, vx, vz, breaking, wetness, speed];
+  let tick, waves, variance, lastSeed, lastWind, lastDirection, maxSpeed, frozen;
+
+  function snapshot() {
+    return { z0: state.z0, data: fields.map(a => a.slice()) };
+  }
+
+  function restoreOverlap(patch) {
+    const shift = Math.round((state.z0 - patch.z0) / spacing) * width;
+    if (Math.abs(shift) >= size) return;
+    for (const [i, a] of fields.entries()) {
+      a.set(patch.data[i].subarray(Math.max(0, shift), size + Math.min(0, shift)), Math.max(0, -shift));
+    }
+  }
+
+  // Moving the control volume also moves water across its boundaries.
+  function measureGrid() {
+    let excess = 0;
+    maxSpeed = 0;
+    for (let i = 0; i < size; i++) {
+      excess += depth[i] - Math.max(0, -bed[i]);
+      maxSpeed = Math.max(maxSpeed, speed[i]);
+    }
+    state.boundaryVolume = excess * spacing ** 2;
+  }
 
   function place(z0, reset) {
     const shift = reset ? 0 : Math.round((z0 - state.z0) / spacing);
-    for (const a of [depth, vx, vz, breaking, wetness, speed]) {
+    for (const a of fields) {
       if (!reset) a.copyWithin(Math.max(0, -shift * width), Math.max(0, shift * width));
     }
     state.z0 = z0;
@@ -181,10 +205,16 @@ export function createSwash() {
   function update({ time, seed, wind, direction, distance }) {
     const target = Math.round(time * ticks);
     const offset = Math.abs(distance - (state.z0 + halfLength));
-    const reset = !waves || offset >= halfLength || seed !== lastSeed || wind !== lastWind || direction !== lastDirection ||
-      target < tick || target - tick > 2 * ticks;
+    const changed = !waves || seed !== lastSeed || wind !== lastWind || direction !== lastDirection;
+    const paused = !changed && target === tick;
     const move = offset > 4;
-    if (!reset && !move && target === tick) return false;
+    if (paused && !move) return false;
+    // A paused walk has no future steps to wet newly exposed sand. Replay
+    // the shifted grid, then keep every overlapping sample and the original
+    // view, even after it has scrolled entirely out of the grid.
+    const previous = paused ? snapshot() : null;
+    frozen = paused ? frozen ?? previous : null;
+    const reset = changed || paused || offset >= halfLength || target < tick || target - tick > 2 * ticks;
     // Count down a bounded interval even when the absolute time is too
     // large for consecutive tick numbers to be representable.
     const window = 20 * ticks;
@@ -210,6 +240,11 @@ export function createSwash() {
       }
       steps--;
     }
+    if (paused) {
+      restoreOverlap(previous);
+      if (previous !== frozen) restoreOverlap(frozen);
+    }
+    if (paused || (move && !reset)) measureGrid();
     return true;
   }
 
