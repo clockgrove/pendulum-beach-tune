@@ -3,7 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-async function withBeachPage(run) {
+async function withBeach(run) {
   const browser = await chromium.launch({
     args: [
       "--enable-unsafe-webgpu",
@@ -31,7 +31,7 @@ async function withBeachPage(run) {
 }
 
 test("the renderer uploads the swash fields available to sound on each new tick", { timeout: 120_000 }, async () => {
-  await withBeachPage(async (page) => {
+  await withBeach(async page => {
     const frames = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
@@ -41,7 +41,8 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       const write = GPUQueue.prototype.writeTexture;
       GPUQueue.prototype.writeTexture = function (destination, data, layout, size) {
         write.call(this, destination, data, layout, size);
-        uploads.push({ format: destination.texture.format, data: data.slice() });
+        const { label, format } = destination.texture;
+        uploads.push({ label, format, data: data.slice() });
       };
       const channels = ["depth", "vx", "vz", "breaking"];
       const results = [];
@@ -61,7 +62,16 @@ test("the renderer uploads the swash fields available to sound on each new tick"
         const state = renderer.swash;
         const changed = channels.filter((name) => state[name].some((v, i) => v !== (previous?.[name][i] ?? 0)));
         previous = Object.fromEntries(channels.map((name) => [name, state[name].slice()]));
-        const matching = uploads.map(({ format, data }) => {
+        const matching = uploads.map(({ label, format, data }) => {
+          if (label === "foam") {
+            const matches = format === "rgba16float" && data.length === 4 * state.width * state.height &&
+              state.foam.every((v, i) => {
+                const row = Math.floor(i / state.width);
+                return data[4 * i] === Math.f16round(v) && data[4 * i + 1] === Math.f16round(state.reach[row]) &&
+                  data[4 * i + 2] === Math.f16round(state.strand[row]) && data[4 * i + 3] === 0;
+              });
+            return matches ? label : "mismatch";
+          }
           const fields = format === "rgba16float" ? channels : ["bed", "wetness"];
           const matches = data.length === state.width * state.height * fields.length &&
             fields.every((name, c) => state[name].every((v, i) => Math.f16round(v) === data[i * fields.length + c]));
@@ -75,7 +85,7 @@ test("the renderer uploads the swash fields available to sound on each new tick"
       }
       return { results, walk };
     });
-    const updated = { changed: ["depth", "vx", "vz", "breaking"], matching: ["rg16float", "rgba16float"] };
+    const updated = { changed: ["depth", "vx", "vz", "breaking"], matching: ["foam", "rg16float", "rgba16float"] };
     const reused = { changed: [], matching: [] };
     assert.deepEqual(frames.results, [updated, reused, updated, updated, reused, updated, reused, updated]);
     assert.deepEqual(frames.walk, [
@@ -88,8 +98,36 @@ test("the renderer uploads the swash fields available to sound on each new tick"
   });
 });
 
+test("separate washes leave bare sand between their stranded lines", { timeout: 120_000 }, async () => {
+  await withBeach(async page => {
+    const changed = await page.evaluate(async () => {
+      const { createRenderer } = await import("/src/renderer.js");
+      const { viewOptions } = await import("/src/controls.js");
+      const canvas = document.querySelector("canvas");
+      const renderer = await createRenderer(canvas, "low");
+      const view = { ...viewOptions("?wind=6&seed=wash&t=19.35"), yaw: 0, pitch: -Math.PI / 2, height: 0.3, fov: 0.5 };
+      // At z = 4.5 the old line is still at -2.70 m on one row. The next
+      // row has a new wash, putting the average reach on bare sand at -1.68 m.
+      function patches() {
+        // Recentring the grid forces a fresh upload at the same tick.
+        renderer.swash.update({ ...view, distance: -1 });
+        return [-2.70, -1.68].map(offshore => {
+          renderer.render({ ...view, distance: 4.5, offshore });
+          return canvas.toDataURL();
+        });
+      }
+      const stranded = patches();
+      renderer.swash.strand.fill(0);
+      const bare = patches();
+      await renderer.done();
+      return stranded.map((image, i) => image !== bare[i]);
+    });
+    assert.deepEqual(changed, [true, false]);
+  });
+});
+
 test("receding swash leaves a sky and sun reflection that fades before the sand dries", { timeout: 120_000 }, async () => {
-  await withBeachPage(async (page) => {
+  await withBeach(async page => {
     const frames = await page.evaluate(async () => {
       const { createRenderer } = await import("/src/renderer.js");
       const { Camera, viewOptions } = await import("/src/controls.js");
@@ -112,7 +150,7 @@ test("receding swash leaves a sky and sun reflection that fades before the sand 
           // Replace every temporal sample at the same pose and instant.
           for (let i = 1; i < renderer.samples; i++) renderer.render({ ...view, time });
           ctx.drawImage(canvas, 0, 0);
-          results[time] = { sky: brightness(40, 16), sun: brightness(56, 16) };
+          results[time] = { sky: brightness(40, 18), sun: brightness(56, 16) };
         }
         await renderer.done();
       }

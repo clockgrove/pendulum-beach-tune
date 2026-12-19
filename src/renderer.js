@@ -305,12 +305,14 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
   const usage = GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING;
   const flow = device.createTexture({ size, format: "rgba16float", usage });
   const terrain = device.createTexture({ size, format: "rg16float", usage });
+  const foam = device.createTexture({ label: "foam", size, format: "rgba16float", usage });
   const grid = device.createBuffer({
     size: 16,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const water = new Float16Array(4 * swash.depth.length);
   const ground = new Float16Array(2 * swash.depth.length);
+  const film = new Float16Array(4 * swash.depth.length);
   function uploadSwash() {
     const { depth, vx, vz, breaking, bed, wetness, x0, z0, spacing, width } = swash;
     for (let i = 0; i < depth.length; i++) {
@@ -320,13 +322,18 @@ export async function createRenderer(canvas, requestedTier, { skipSea = false } 
       water[4 * i + 3] = breaking[i];
       ground[2 * i] = bed[i];
       ground[2 * i + 1] = wetness[i];
+      const row = Math.floor(i / width);
+      film[4 * i] = swash.foam[i];
+      film[4 * i + 1] = swash.reach[row];
+      film[4 * i + 2] = swash.strand[row];
     }
     device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: 8 * width }, size);
     device.queue.writeTexture({ texture: terrain }, ground, { bytesPerRow: 4 * width }, size);
+    device.queue.writeTexture({ texture: foam }, film, { bytesPerRow: 8 * width }, size);
     device.queue.writeBuffer(grid, 0, new Float32Array([x0, z0, spacing, 0]));
   }
   const fields = [sampler, flow.createView(), { buffer: grid }, terrain.createView()];
-  const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), ...fields);
+  const camera = bindings(shade, { buffer: uniform }, shadow, compare, contacts.createView(), ...fields, foam.createView());
   const objectCamera = bindings(objects, { buffer: uniform }, shadow, compare, null, ...fields);
 
   let image, history, depth, depthView, layers, prefixes, resolved, pyramid, output;
