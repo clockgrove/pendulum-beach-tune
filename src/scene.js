@@ -13,6 +13,7 @@ export const shadowDepth = {
 const sharedSceneWGSL = /* wgsl */ `
 const shadowNear = ${shadowDepth.near}.0;
 const shadowSpan = shadowNear - (${shadowDepth.far}.0);
+const sunRadius = 0.00465;
 const sunlight = vec3f(1.0, 0.48, 0.205);
 const pi = 3.14159265;
 const seedScale = vec2f(31.7, 73.1);
@@ -97,10 +98,14 @@ fn field(p: vec2f, footprint: f32) -> vec3f {
 }
 
 fn sky(eye: vec3f, ray: vec3f, quality: f32, pixel: f32, offset: vec2f) -> vec3f {
+  let disc = 1.0 - smoothstep(sunRadius - 0.5 * pixel, sunRadius + 0.5 * pixel, length(ray - solarDirection()));
+  return skyWithDisc(eye, ray, quality, pixel, offset, disc * directSun(), false);
+}
+
+fn skyWithDisc(eye: vec3f, ray: vec3f, quality: f32, pixel: f32, offset: vec2f, disc: f32, film: bool) -> vec3f {
   let sun = solarDirection();
   let air = atmosphere(ray, 10 + 3 * i32(quality));
   let angle = length(ray - sun);
-  let disc = 1.0 - smoothstep(0.00465 - 0.5 * pixel, 0.00465 + 0.5 * pixel, angle);
   let halo = 3.8 / (1.0 + 3200.0 * angle * angle);
   // Thin streaks of sunlit ice high above the marine layer.
   let p = ray.xz * vec2f(1.3, 4.8) / (0.14 + ray.y) + offset;
@@ -109,8 +114,12 @@ fn sky(eye: vec3f, ray: vec3f, quality: f32, pixel: f32, offset: vec2f) -> vec3f
              + 0.23 * field(p * 7.3, w * 7.3).x + 0.13 * field(p * 17.0, w * 17.0).x;
   let veil = smoothstep(0.15, 0.64, streak) * smoothstep(0.06, 0.34, ray.y);
   let amber = mix(vec3f(1.0, 0.81, 0.64), vec3f(1.0), smoothstep(0.07, 0.34, angle));
-  let glow = air * mix(vec3f(1), amber, daylight()) + vec3f(0.12, 0.085, 0.055) * veil * daylight()
-           + vec3f(1.0, 0.32, 0.045) * halo * daylight() + sunlight * 160.0 * disc * directSun();
+  var scattered = air * mix(vec3f(1), amber, daylight()) + vec3f(0.12, 0.085, 0.055) * veil * daylight();
+  if (film) {
+    let haze = 0.36 * (1.0 - smoothstep(0.16, 0.44, ray.y));
+    scattered = mix(scattered, max(scattered, vec3f(scattered.r)), haze);
+  }
+  let glow = scattered + vec3f(1.0, 0.32, 0.045) * halo * daylight() + sunlight * 160.0 * disc;
   return cloudSky(select(glow, air, overcast()), eye, ray, 20 + 10 * i32(quality));
 }
 
@@ -304,7 +313,13 @@ fn refractedSun() -> vec3f {
   return -refract(-solarDirection(), vec3f(0, 1, 0), 1.0 / 1.333);
 }
 
-fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
+fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32,
+        width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
+  return shadeSand(ray, hit, p, wet, cover, true, width, footprint, quality, light);
+}
+
+fn shadeSand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, local: bool,
+             width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
   let sun = solarDirection();
   let dry = 1.0 - wet;
   let wind = field(p * vec2f(0.66, 0.41), footprint * 0.6);
@@ -339,8 +354,13 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, foot
   let dust = field(p * 810.0, grainWidth * 810.0);
   let grit = 0.55 * clumps.x + 0.87 * coarse.x + 1.18 * fine.x + 1.34 * dust.x;
   let grains = coarse.yz + dust.yz + transpose(turn) * (fine.yz + 0.6 * clumps.yz);
+  // The last water in the pores keeps the grains dark long after the
+  // continuous surface film has drained from the higher ripples.
+  let damp = select(wet, smoothstep(0.0, 0.76, wet), local);
+  let exposed = select(0.0, 1.0 - cover, local);
+  let contrast = 1.0 - 0.78 * damp * exposed;
   let relief = ridge * gradient + 0.031 * drift.yz + 0.036 * meander.yz
-             + 0.033 * small.yz + 0.098 * grains;
+             + 0.033 * small.yz + 0.098 * contrast * grains;
   // As the smaller wind detail disappears, retain irregular, broad variations
   // in the dry sand instead of leaving the crossing bank waves in isolation.
   let driftMap = field(hit * 0.12, footprint * 0.12);
@@ -353,13 +373,36 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, foot
                    vec3f(1.26, 1.02, 0.72) * max(dot(n, refractedSun()), 0.0), cover);
   let fill = mix(vec3f(0.23, 0.27, 0.35), vec3f(0.245, 0.255, 0.30), cover);
   let diffuse = ambient(fill) + light * direct;
-  let damp = mix(vec3f(0.105, 0.069, 0.046), vec3f(0.218, 0.134, 0.083), cover);
-  let albedo = mix(vec3f(0.34, 0.236, 0.138), damp, wet);
+  let saturated = select(vec3f(0.105, 0.069, 0.046), vec3f(0.079, 0.071, 0.055), local);
+  let bedColor = mix(saturated, vec3f(0.218, 0.134, 0.083), cover);
+  let albedo = mix(vec3f(0.34, 0.236, 0.138), bedColor, damp);
   let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18
-              + mix(0.16 * small.x + 0.91 * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
+              + mix(0.16 * small.x + 0.91 * contrast * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
-    color += (1.0 - cover) * wet * wet * reflection(vec3f(hit.x, 0, hit.y), ray, n, 0.034 + 0.14 * dry, quality, light);
+    let origin = vec3f(hit.x, 0, hit.y);
+    if (!local) {
+      return color + wet * wet * reflection(origin, ray, n, 0.034 + 0.14 * dry, quality, light);
+    }
+    let height = wave * exp(-0.56 * span * span) + 1.3 * meander.x + small.x + 0.4 * grit;
+    let drainage = 0.82 + clamp(0.065 * height, -0.11, 0.11);
+    let film = exposed * smoothstep(drainage - 0.07, drainage + 0.07, wet);
+    if (film > 0.0) {
+      // The film follows the banks but bridges individual grains.
+      let slope = -banks + (0.045 + 0.3 * dry) * (ridge * gradient + 0.06 * meander.yz + 0.04 * small.yz);
+      let normal = normalize(vec3f(slope.x, 1, slope.y));
+      let reflected = reflect(ray, normal);
+      if (reflected.y > 0.0) {
+        // Spread the disc over unresolved slopes while preserving its solid angle.
+        let blur = 0.012 + 0.09 * dry;
+        let variance = blur * blur + sunRadius * sunRadius;
+        let delta = reflected - sun;
+        let disc = exp(-dot(delta, delta) / variance) * sunRadius * sunRadius / variance;
+        let environment = skyWithDisc(origin, reflected, quality, blur, p - hit, disc * light, true);
+        let visible = smoothstep(0.0, 0.06, reflected.y);
+        color = mix(color, environment, film * visible * fresnel(-dot(normal, ray)));
+      }
+    }
   }
   return color;
 }
@@ -762,7 +805,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   if (cover < 1.0) {
     let strand = hit.x - 0.84 * bend - 0.41 * wash + 0.21 * coast + 0.035 * lace;
     let wet = smoothstep(-1.44 - aa, -0.53 + aa, strand);
-    color = sand(ray, hit, p, wet, 0.0, width, footprint, quality, light);
+    color = shadeSand(ray, hit, p, wet, 0.0, false, width, footprint, quality, light);
   }
   if (cover > 0.0 && !skipSea) {
     color = mix(color, sea(vec3f(hit.x, 0, hit.y), ray, p, time, edge, eye.y, footprint, pixel, quality, light), cover);

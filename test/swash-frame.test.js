@@ -125,3 +125,41 @@ test("separate washes leave bare sand between their stranded lines", { timeout: 
     assert.deepEqual(changed, [true, false]);
   });
 });
+
+test("receding swash leaves a sky and sun reflection that fades before the sand dries", { timeout: 120_000 }, async () => {
+  await withBeach(async page => {
+    const frames = await page.evaluate(async () => {
+      const { createRenderer } = await import("/src/renderer.js");
+      const { Camera, viewOptions } = await import("/src/controls.js");
+      const canvas = document.querySelector("canvas");
+      const renderer = await createRenderer(canvas, "low");
+      const view = { ...new Camera("wet"), ...viewOptions("?seed=8") };
+      const ctx = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+      function brightness(x, y) {
+        const { data } = ctx.getImageData(x, y, 4, 4);
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+        }
+        return sum / 16;
+      }
+      const results = {};
+      for (const time of [8, 10, 10.5, 12, 14, 16, 18, 20, 22]) {
+        renderer.render({ ...view, time });
+        if ([10.5, 14, 22].includes(time)) {
+          // Replace every temporal sample at the same pose and instant.
+          for (let i = 1; i < renderer.samples; i++) renderer.render({ ...view, time });
+          ctx.drawImage(canvas, 0, 0);
+          results[time] = { sky: brightness(40, 18), sun: brightness(56, 16) };
+        }
+        await renderer.done();
+      }
+      return results;
+    });
+    const fresh = frames[10.5], damp = frames[14], dry = frames[22];
+    assert.ok(fresh.sun > fresh.sky + 25, "the sun stands out from the reflected sky");
+    assert.ok(fresh.sky > dry.sky + 25, "fresh film reflects sky away from the sun");
+    assert.ok(damp.sun < fresh.sun - 55, "the sun reflection drains away");
+    assert.ok(damp.sky < dry.sky - 15, "the exposed grains stay dark before drying");
+  });
+});
