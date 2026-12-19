@@ -101,7 +101,7 @@ fn sky(ray: vec3f, quality: f32, pixel: f32, offset: vec2f, disc: f32, film: boo
   let amber = mix(vec3f(1.0, 0.81, 0.64), vec3f(1.0), smoothstep(0.07, 0.34, angle));
   var scattered = air * amber + vec3f(0.12, 0.085, 0.055) * veil;
   if (film) {
-    let haze = 0.48 * (1.0 - smoothstep(0.16, 0.44, ray.y));
+    let haze = 0.36 * (1.0 - smoothstep(0.16, 0.44, ray.y));
     scattered = mix(scattered, max(scattered, vec3f(scattered.r)), haze);
   }
   return scattered + vec3f(1.0, 0.32, 0.045) * halo + sunlight * 160.0 * disc;
