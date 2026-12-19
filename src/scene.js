@@ -161,10 +161,9 @@ fn visibility(p: vec3f, normal: vec3f, quality: f32) -> f32 {
   return light / f32(count);
 }
 
-fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32) -> vec3f {
+fn surfaceLight(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32, body: vec3f) -> vec3f {
   let reflected = reflect(ray, normal);
   let viewCos = max(0.0, -dot(normal, ray));
-  let visible = smoothstep(-0.04, 0.09, reflected.y);
   let skyRay = normalize(vec3f(reflected.x, max(0.09, reflected.y), reflected.z));
   let environment = atmosphere(skyRay, 5 + i32(quality));
 
@@ -175,7 +174,18 @@ fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f3
   let alignment = exp(-dot(slope, slope) / variance);
   let specular = alignment * 0.012 / (variance * (0.18 + viewCos));
   let glitter = 22.0 * specular / (22.0 + specular);
-  return visible * (environment * fresnel(viewCos + roughness) + sunlight * glitter * light);
+  return mix(body, environment, fresnel(viewCos + roughness)) + sunlight * glitter * light;
+}
+
+fn reflection(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32) -> vec3f {
+  let visible = smoothstep(-0.04, 0.09, reflect(ray, normal).y);
+  return visible * surfaceLight(ray, normal, roughness, quality, light, vec3f(0));
+}
+
+fn waterSurface(ray: vec3f, normal: vec3f, roughness: f32, quality: f32, light: f32, body: vec3f) -> vec3f {
+  // Facets facing below the horizon see neighbouring water.
+  let visible = smoothstep(-0.065, 0.012, reflect(ray, normal).y);
+  return mix(body, surfaceLight(ray, normal, roughness, quality, light, body), visible);
 }
 
 ${bedWGSL}
@@ -270,6 +280,8 @@ fn shoreDistance(eye: vec3f, ray: vec3f) -> f32 {
   return beach;
 }
 
+const underSun = -refract(-sun, vec3f(0, 1, 0), 1.0 / 1.333);
+
 fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, footprint: f32, quality: f32, light: f32) -> vec3f {
   let dry = 1.0 - wet;
   let wind = field(p * vec2f(0.66, 0.41), footprint * 0.6);
@@ -312,11 +324,16 @@ fn sand(ray: vec3f, hit: vec2f, p: vec2f, wet: f32, cover: f32, width: f32, foot
   let dune = field(turn * hit * 0.29 + 0.36 * driftMap.yz, footprint * 0.36);
   let distant = vec2f(-grade, 0) + 0.034 * transpose(turn) * dune.yz + 0.017 * driftMap.yz;
   let banks = mix(filteredBed(hit, footprint).yz, distant, dry * smoothstep(0.035, 0.56, footprint));
-  let slopes = -banks + (0.09 + 0.91 * dry) * relief;
+  let slopes = -banks + (0.09 + 0.91 * dry) * relief + 1.6 * cover * ridge * gradient;
   let n = normalize(vec3f(slopes.x, 1, slopes.y));
-  let diffuse = vec3f(0.23, 0.27, 0.35) + 4.0 * light * sunlight * max(dot(n, sun), 0.0);
-  let albedo = mix(vec3f(0.34, 0.236, 0.138), vec3f(0.105, 0.069, 0.046), wet);
-  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18 + 0.16 * small.x + 0.91 * grit;
+  let direct = mix(4.0 * sunlight * max(dot(n, sun), 0.0),
+                   vec3f(1.26, 1.02, 0.72) * max(dot(n, underSun), 0.0), cover);
+  let ambient = mix(vec3f(0.23, 0.27, 0.35), vec3f(0.245, 0.255, 0.30), cover);
+  let diffuse = ambient + light * direct;
+  let damp = mix(vec3f(0.105, 0.069, 0.046), vec3f(0.218, 0.134, 0.083), cover);
+  let albedo = mix(vec3f(0.34, 0.236, 0.138), damp, wet);
+  let texture = 1.0 + wind.x * 0.29 + drift.x * 0.24 + meander.x * 0.18
+              + mix(0.16 * small.x + 0.91 * grit, 0.32 * small.x + 0.23 * clumps.x + 0.18 * grit, cover);
   var color = albedo * diffuse * max(0.1, texture);
   if (wet > 0.0 && cover < 1.0) {
     color += (1.0 - cover) * wet * wet * reflection(ray, n, 0.034 + 0.14 * dry, quality, light);
@@ -483,6 +500,52 @@ fn carried(p: vec2f, velocity: vec2f, time: f32, width: f32) -> vec3f {
   return mix(a, b, smoothstep(0.0, 0.5, abs(phase.x - 0.5)));
 }
 
+// Trace sunlight from the sand back to the ripples that focus it. Warp the
+// gaps between adjacent cells with the same moving fields as the surface.
+fn causticLight(bottom: vec2f, depth: f32, velocity: vec2f, time: f32, span: f32, lit: f32) -> f32 {
+  let focus = smoothstep(0.005, 0.035, depth) * (1.0 - smoothstep(0.003, 0.018, span));
+  if (focus * lit == 0.0) { return lit; }
+  let p = bottom + depth * underSun.xz / underSun.y;
+  let rolls = carried(p * 4.5, velocity * 4.5, time, span * 4.5);
+  let ripple = carried(p * 14.0 + 0.6 * rolls.x, velocity * 14.0, time, span * 14.0);
+  let wave = carried(p * 37.0 + ripple.x, velocity * 37.0, time, span * 37.0);
+  let crossWave = carried(p.yx * 23.0 + rolls.x + 0.35 * wave.x, velocity.yx * 23.0, time, span * 23.0);
+  let q = p * vec2f(13, 10) + vec2f(ripple.x, rolls.x) + 0.45 * vec2f(wave.x, crossWave.x);
+  let cell = vec2i(floor(q));
+  var nearest = 4.0;
+  var second = 4.0;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let id = cell + vec2i(i, j);
+      let offset = 0.75 * vec2f(lattice(id), lattice(id + vec2i(73, 19)));
+      let delta = vec2f(id) + 0.5 + offset - q;
+      let d = dot(delta, delta);
+      second = min(second, max(nearest, d));
+      nearest = min(nearest, d);
+    }
+  }
+  // Broaden the focal line under a pixel footprint, preserving its integral.
+  let line = 0.028 + 0.018 * crossWave.x;
+  let width = sqrt(line * line + 400.0 * span * span);
+  let gap = (sqrt(second) - sqrt(nearest)) / width;
+  let ridge = line / width * (exp(-gap * gap) + 0.085 * exp(-0.06 * gap * gap));
+  let strength = 3.4 + 2.7 * wave.x + 2.0 * ripple.x;
+  return lit * (1.0 + focus * (strength * ridge - 0.32));
+}
+
+fn bedRay(ray: vec3f, normal: vec3f, depth: f32, slope: vec2f) -> vec3f {
+  let under = refract(ray, normal, 1.0 / 1.333);
+  let path = depth / max(0.35, dot(slope, under.xz) - under.y);
+  return vec3f(under.xz * path, path);
+}
+
+fn waterBody(bottom: vec3f, path: f32) -> vec3f {
+  let transmission = exp(-path * vec3f(9.0, 5.5, 4.8));
+  let surf = mix(vec3f(0.006, 0.018, 0.023), vec3f(0.008, 0.117, 0.044), smoothstep(0.08, 0.14, path));
+  let scatter = mix(surf, vec3f(0.006, 0.029, 0.047), smoothstep(0.14, 0.25, path));
+  return mix(scatter, bottom, transmission);
+}
+
 fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32,
          quality: f32, light: f32, contact: f32) -> vec3f {
   let uv = gridUV(hit);
@@ -525,21 +588,14 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
                      * (rolls.yz + 0.8 * ripple.yz + 0.61 * grain.yz)
                      + relief * smoothstep(0.001, 0.012, depth) * (0.51 + 0.85 * speed / (1.0 + speed));
   let normal = normalize(vec3f(-slope.x, 1.0, -slope.y));
-  let under = refract(ray, normal, 1.0 / 1.333);
-  let path = depth / max(0.35, -under.y);
-  let shift = path * under.xz;
-  let bottom = hit + shift;
+  let trace = bedRay(ray, normal, depth, bedNormal.yz);
+  let bottom = hit + trace.xy;
   let lit = visibility(vec3f(bottom.x, bed(bottom).x, bottom.y), vec3f(0, 1, 0), quality);
-  let sandColor = sand(ray, bottom, p + shift, wet, cover, width, span, quality, lit);
-  let caustic = exp(-120.0 * pow(abs(rolls.x + 0.35 * ripple.x), 2.0));
-  let focusing = smoothstep(0.004, 0.04, depth) * (1.0 - smoothstep(0.015, 0.1, span));
-  let bottomLight = sandColor * (1.0 - 0.92 * contact) * (1.0 + lit * focusing * (2.6 * caustic - 0.4));
-  let transmittance = exp(-path * vec3f(6.5, 3.6, 2.9));
-  let body = mix(vec3f(0.005, 0.025, 0.028), bottomLight, transmittance);
-  let specular = reflection(ray, normal, 0.021 + 0.046 * rough, quality, light);
-  // A facet facing away from the sky reflects neighbouring water.
-  let skyView = smoothstep(-0.04, 0.09, reflect(ray, normal).y);
-  let clear = body * (1.0 - skyView * fresnel(-dot(normal, ray))) + specular;
+  let focused = causticLight(p + trace.xy, depth, velocity, time, span, min(light, lit));
+  let sandColor = sand(ray, bottom, p + trace.xy, wet, cover, width, span, quality, focused)
+                * (1.0 - 0.92 * contact);
+  let body = waterBody(sandColor, trace.z);
+  let clear = waterSurface(ray, normal, 0.021 + 0.046 * rough, quality, light, body);
 
   let rim = (1.0 - smoothstep(0.009, 0.022 + aa, abs(edge - 0.017))) * 0.03 / (0.03 + aa);
   let bubbles = field(p * 347.0 + 1.7 * grain.x, size * 347.0).x;
@@ -558,7 +614,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
   let foam = clamp(clusters + threads + 0.24 * rim * uprush, 0.0, 1.0);
   let white = (vec3f(0.18, 0.21, 0.26) + sunlight * light * (0.34 + max(0.0, dot(normal, sun))))
             * max(0.17, 0.93 + 0.3 * rolls.x + 0.32 * grain.x + 0.34 * fine.x + 0.76 * bubbles + 0.95 * fizz);
-  return mix(sandColor * (1.0 - 0.92 * contact), mix(clear, white, foam), cover);
+  return mix(sandColor, mix(clear, white, foam), cover);
 }
 
 fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
