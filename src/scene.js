@@ -334,14 +334,16 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> ShoreHit {
   let endX = eye.x + limit * ray.x;
   if (min(eye.x, endX) >= -26.0 && max(eye.x, endX) <= 10.0) { return nearest; }
   let pixel = frame.settings.w;
-  // Only sample relief inside its projected footprint. Space the inland
-  // samples geometrically to resolve the nearer cliff without tracing km of sea.
+  const bluffLimit = 2400.0;
+  const bluffStep = 8.0;
+  const nearSteps = 22;
+  // Only sample relief inside its projected footprint.
   for (var i = -1; i < 5; i++) {
     var start = 0.0;
     var end = nearest.distanceM;
     var steps = 10;
     if (i < 0) {
-      end = min(end, 2400.0);
+      end = min(end, bluffLimit);
       if (ray.x == 0.0) {
         if (eye.x < -980.0 || eye.x > -26.0) { continue; }
       } else {
@@ -352,7 +354,7 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> ShoreHit {
       // Local sand banks can dip below the plane beneath the cliffs.
       let incidence = -ray.y - grade * ray.x;
       if (incidence > 0.0) { end = min(end, (eye.y + grade * eye.x) / incidence); }
-      steps = 22;
+      steps = nearSteps + i32(ceil(bluffLimit / bluffStep));
     } else {
       let rock = outcrops[i];
       let origin = (eye.xz - rock.xy) / rock.zw;
@@ -370,17 +372,21 @@ fn coastDistance(eye: vec3f, ray: vec3f, limit: f32) -> ShoreHit {
     if (start >= end) { continue; }
     var lo = start;
     var growth = 0.0;
-    if (i < 0) { growth = pow(1.0 + (end - start) / 26.0, 1.0 / f32(steps)) - 1.0; }
+    if (i < 0) { growth = pow(1.0 + (end - start) / 26.0, 1.0 / f32(nearSteps)) - 1.0; }
     var hi = end;
     var refining = false;
     var last = steps;
     for (var j = 1; j <= last; j++) {
       var t = (lo + hi) * 0.5;
       if (!refining) {
-        t = mix(start, end, f32(j) / f32(steps));
         if (i < 0) {
           if (ray.y > 0.0 && eye.y + lo * ray.y > 190.0) { break; }
-          if (j < steps) { t = min(end, lo + (26.0 + lo - start) * growth); }
+          // Cap the geometric steps before they grow wider than distant ridges.
+          var step = bluffStep;
+          if (j < nearSteps) { step = min(step, (26.0 + lo - start) * growth); }
+          t = min(end, lo + step);
+        } else {
+          t = mix(start, end, f32(j) / f32(steps));
         }
       }
       let p = eye + t * ray;

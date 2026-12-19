@@ -3,6 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { sceneWGSL } from "../src/scene.js";
+import { studies } from "../src/studies.js";
 
 async function withBeach(run) {
   const browser = await chromium.launch({
@@ -75,6 +76,7 @@ test("distant sand meets the sky without a dark seam at dusk and under overcast"
   });
 });
 
+const postcard = studies["postcard-golden-hour"].camera;
 const coastProbes = /* wgsl */ `
 struct Frame { wind: vec4f, settings: vec4f }
 var<private> frame: Frame;
@@ -92,8 +94,18 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   } else if (id.x < 4u) {
     eye = vec3f(360, 320, 0);
     ray = normalize(vec3f(0.445, -1, 0));
-  } else {
+  } else if (id.x < 7u) {
     eye.z = array<f32, 3>(0, 76, 120)[id.x - 4u];
+  } else {
+    // Pixel (1766, 248) grazes the first ridge in the 1920 × 1080 postcard view.
+    eye = vec3f(${postcard.offshore}, ${postcard.height}, ${postcard.distance});
+    let yaw = radians(f32(${postcard.yaw}));
+    let pitch = radians(f32(${postcard.pitch}));
+    let right = vec3f(cos(yaw), 0, -sin(yaw));
+    let forward = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+    frame.settings.w = 2.0 * tan(radians(f32(${postcard.fov})) * 0.5) / 1080.0;
+    let p = (vec2f(1766.5, 248.5) - vec2f(960, 540)) * frame.settings.w;
+    ray = normalize(mat3x3f(right, cross(forward, right), forward) * vec3f(p.x, -p.y, 1));
   }
   var shore = shoreDistance(eye, ray);
   if (id.x == 2u || id.x == 3u) {
@@ -117,7 +129,8 @@ test("inland bluffs, open sea and exposed spits keep their surfaces", { timeout:
       const pipeline = await device.createComputePipelineAsync({
         layout: "auto", compute: { module, entryPoint: "probe" },
       });
-      const size = 7 * 16;
+      const count = 8;
+      const size = count * 16;
       const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
       const read = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const grid = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
@@ -149,13 +162,13 @@ test("inland bluffs, open sea and exposed spits keep their surfaces", { timeout:
         const pass = encoder.beginComputePass();
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, group);
-        pass.dispatchWorkgroups(7);
+        pass.dispatchWorkgroups(count);
         pass.end();
         encoder.copyBufferToBuffer(buffer, 0, read, 0, size);
         device.queue.submit([encoder.finish()]);
         await read.mapAsync(GPUMapMode.READ);
         const values = new Float32Array(read.getMappedRange());
-        results.push(Array.from({ length: 7 }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 4))));
+        results.push(Array.from({ length: count }, (_, i) => Array.from(values.subarray(i * 4, i * 4 + 4))));
         read.unmap();
       }
       return results;
@@ -165,6 +178,10 @@ test("inland bluffs, open sea and exposed spits keep their surfaces", { timeout:
       assert.equal(hit[3], -1, `expected the bluff at ${hit}`);
       assert.ok(Math.abs(hit[1] - 2.48) < 0.08 && Math.abs(hit[2] - 140) < 0.2, `bluff hit at ${hit}`);
     }
+    const [x, y, z, landform] = low[7];
+    const distance = Math.hypot(x - postcard.offshore, y - postcard.height, z - postcard.distance);
+    assert.equal(landform, -1, "expected the postcard bluff");
+    assert.ok(Math.abs(distance - 502.6) < 0.1, `expected the first ridge, hit at ${distance} m`);
     assert.equal(sea[3], -2);
     for (let c = 0; c < 3; c++) {
       assert.ok(Math.abs(sea[c] - rounded[c]) < 0.001, `open sea changed from ${sea} to ${rounded}`);
