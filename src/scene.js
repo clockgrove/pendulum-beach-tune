@@ -15,6 +15,7 @@ const shadowNear = ${shadowDepth.near}.0;
 const shadowSpan = shadowNear - (${shadowDepth.far}.0);
 const sunlight = vec3f(1.0, 0.48, 0.205);
 const pi = 3.14159265;
+const seedScale = vec2f(31.7, 73.1);
 
 // Scattering coefficients in inverse km, density scale heights in km.
 const molecular = vec3f(0.0058, 0.0135, 0.031);
@@ -730,7 +731,7 @@ fn sheet(ray: vec3f, hit: vec2f, p: vec2f, time: f32, width: f32, footprint: f32
 }
 
 fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, quality: f32, pixel: f32) -> vec3f {
-  let offset = seed * vec2f(31.7, 73.1);
+  let offset = seed * seedScale;
   if (distanceM >= 1e9) { return sky(eye, ray, quality, pixel, offset); }
 
   let incidence = eye.y / distanceM;
@@ -746,7 +747,7 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
   var local = vec3f(0);
   if (weight > 0.0) {
     local = sheet(ray, hit, p, time, width, footprint, quality, light, contact);
-    if (weight == 1.0) { return aerial(local, ray, distanceM, hit, quality); }
+    if (weight == 1.0) { return aerial(local, ray, distanceM, eye, quality); }
   }
 
   let bend = field(p * vec2f(0.064, 0.18) + vec2f(0.0, time * 0.062), footprint * 0.18).x;
@@ -775,13 +776,15 @@ fn radiance(ray: vec3f, eye: vec3f, distanceM: f32, time: f32, seed: f32, qualit
     let foam = clamp((rim * (0.22 + fringe) + rafts) * (0.69 + bubbles), 0.0, 1.0);
     color = mix(color, ambient(vec3f(0.245, 0.182, 0.125)) + light * vec3f(0.265, 0.198, 0.135), foam);
   }
-  return aerial(mix(color * (1.0 - 0.92 * contact), local, weight), ray, distanceM, hit, quality);
+  return aerial(mix(color * (1.0 - 0.92 * contact), local, weight), ray, distanceM, eye, quality);
 }
 
-fn aerial(color: vec3f, ray: vec3f, distanceM: f32, hit: vec2f, quality: f32) -> vec3f {
+fn aerial(color: vec3f, ray: vec3f, distanceM: f32, eye: vec3f, quality: f32) -> vec3f {
   let sun = solarDirection();
   let spread = 0.13 * max(0.0, distanceM - 12.0);
-  let land = 1.0 - smoothstep(-1.5 - spread, spread, hit.x);
+  // Use the unclipped intersection so the widening coastal haze stays
+  // offshore even beyond the 2 km limit on surface detail.
+  let land = 1.0 - smoothstep(-1.5, spread, eye.x + ray.x * distanceM);
   let seaMist = 0.19 * (1.0 - exp(-distanceM * 0.003));
   let mist = mix(seaMist, 1.0 - exp(-distanceM * 0.021), land);
   let glow = pow(max(0.0, dot(ray, sun)), 14.0);
@@ -790,7 +793,8 @@ fn aerial(color: vec3f, ray: vec3f, distanceM: f32, hit: vec2f, quality: f32) ->
   haze = select(mix(twilight, haze, daylight()), vec3f(0.125, 0.147, 0.16) * (0.16 + 0.84 * daylight()), overcast());
   if (land > 0.0 && distanceM > 32.0) {
     let horizon = normalize(vec3f(ray.x, -grade * ray.x, ray.z));
-    haze = mix(haze, atmosphere(horizon, 10 + 3 * i32(quality)), land * smoothstep(32.0, 180.0, distanceM));
+    let air = sky(eye, horizon, quality, frame.settings.w, frame.settings.y * seedScale);
+    haze = mix(haze, air, land * smoothstep(32.0, 180.0, distanceM));
   }
   let desaturation = select(0.62 * (1.0 - daylight()), 0.68, overcast());
   return mix(muted(color, desaturation), haze, mist);
@@ -869,7 +873,7 @@ fn objectColor(p: vec3f, normal: vec3f, color: vec3f, kind: f32, eye: vec3f, pix
     let air = (0.3 + 0.7 * water.w) * smoothstep(0.1, 0.45, streak.x + 0.4 * grit.x);
     result += runoff * (glint + air * (ambient(vec3f(0.16, 0.18, 0.23)) + 0.3 * light * sunlight));
   }
-  return aerial(result * occlusion, ray, distanceM, p.xz, quality);
+  return aerial(result * occlusion, ray, distanceM, eye, quality);
 }
 `;
 
