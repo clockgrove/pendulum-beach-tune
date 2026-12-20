@@ -723,7 +723,8 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     if (view.weather.y == 2.0 && rock.w < 0.0) {
       // Saturation darkens the sand beneath the sheet before the longer
       // refracted path through deeper water starts filtering the light.
-      let saturated = vec3f(0.447, 0.41, 0.36) + (bed.g - ground.g) * 0.38 + specks * 0.075;
+      let relief = (bed.g - ground.g) * 0.38 + specks * 0.075;
+      let saturated = vec3f(0.447, 0.41, 0.36) + relief + 0.28 * dot(facet.xz, ray.xz);
       bottom = mix(bottom, saturated * light, smoothstep(0.0, 0.027, depth));
     }
     if (rock.w >= 0.0) {
@@ -763,9 +764,9 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
 
     // Distort small cells with the same advected eddies as the moving rim.
     let warp = vec2f(froth, ripple.y) * 0.017;
-    let cells = lightNet((p + warp - velocity * 0.09) * 18.0, footprint * 18.0);
-    let fine = detail((p + warp) * 51.0, footprint * 51.0);
-    let lace = froth * 0.72 + fine * 0.52 + cells * 0.34 + pores * 0.18;
+    let cells = lightNet((p + warp - velocity * 0.09) * 31.0, footprint * 31.0);
+    let fine = detail((p + warp) * 68.0, footprint * 68.0);
+    let lace = froth * 0.72 + fine * 0.58 + cells * 0.52 + pores * 0.18;
     let bridge = smoothstep(0.0, 0.065, edge + 0.14 * lace);
     let trail = bridge * (1.0 - smoothstep(0.06, reach, edge));
     let aeration = max(trail, max(breaker, runoff));
