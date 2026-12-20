@@ -1,7 +1,7 @@
 import { bedHeight } from "./terrain.js";
 import { rocks } from "./rocks.js";
 
-const width = 96;
+const width = 128;
 const height = 128;
 const spacing = 0.2;
 const x = -12;
@@ -40,9 +40,10 @@ function spectrum(wind, direction, seed) {
       kz,
       omega: Math.sqrt(gravity * k),
       amplitude: energy * amplitude,
+      normal: kx / k,
       along: kz / k,
     };
-  });
+  }).filter((wave) => wave.normal > 0);
 }
 
 function ground(x, z) {
@@ -70,10 +71,26 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
   let tick;
   let speed = 5;
 
-  function place(row, shift, reset) {
+  // Keep the original solved window and one adjacent replay while time
+  // stands still. Use the middle half of each replay, away from its walls.
+  let frozen;
+  function frozenRow(row) {
+    const offset = row - frozen.row;
+    if (offset >= 0 && offset < height) return [frozen.data, offset * width * 4];
+    const start = frozen.row + Math.floor(offset / (height / 2)) * (height / 2) - height / 4;
+    if (frozen.start !== start) {
+      const replay = createSwash({ wind, direction, seed });
+      frozen.replay = replay.frame(frozen.seconds, (start + cameraRow) * spacing).data;
+      frozen.start = start;
+    }
+    return [frozen.replay, (row - start) * width * 4];
+  }
+
+  function place(row, shift, reset, stillTime) {
     if (Math.abs(shift) < 8) return;
+    if (stillTime !== undefined) frozen ??= { row: row - shift, seconds: stillTime, data: data.slice() };
     result.z = row * spacing;
-    const count = Math.abs(shift) * width;
+    const count = Math.min(height, Math.abs(shift)) * width;
     // Count strips entering and leaving the moving control volume.
     const lost = shift > 0 ? 0 : size - count;
     if (!reset) {
@@ -86,17 +103,30 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       if (shift > 0) field.copyWithin(0, count);
       else field.copyWithin(count, 0);
     }
-    for (let i = start; i < start + count; i++) {
-      const z = result.z + Math.floor(i / width) * spacing;
-      bed[i] = ground(x + (i % width) * spacing, z);
-      const near = (shift > 0 ? start - width : count) + (i % width);
-      const level = reset || !depth[near] ? 0 : depth[near] + bed[near];
-      depth[i] = Math.max(0, level - bed[i]);
-      const wet = !reset && depth[i] > 0;
-      vx[i] = wet ? vx[near] : 0;
-      vz[i] = wet ? vz[near] : 0;
-      foam[i] = wet ? foam[near] : 0;
-      if (!reset) result.inflow += depth[i] * spacing * spacing;
+    for (let base = start; base < start + count; base += width) {
+      const worldRow = row + base / width;
+      const [source, offset] = frozen ? frozenRow(worldRow) : [];
+      for (let col = 0; col < width; col++) {
+        const i = base + col;
+        bed[i] = ground(x + col * spacing, worldRow * spacing);
+        if (source) {
+          const j = offset + col * 4;
+          depth[i] = source[j];
+          vx[i] = source[j + 1];
+          vz[i] = source[j + 2];
+          foam[i] = source[j + 3];
+          speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * depth[i]));
+        } else {
+          const near = (shift > 0 ? start - width : count) + col;
+          const level = reset || !depth[near] ? 0 : depth[near] + bed[near];
+          depth[i] = Math.max(0, level - bed[i]);
+          const wet = !reset && depth[i] > 0;
+          vx[i] = wet ? vx[near] : 0;
+          vz[i] = wet ? vz[near] : 0;
+          foam[i] = wet ? foam[near] : 0;
+        }
+        if (!reset) result.inflow += depth[i] * spacing * spacing;
+      }
     }
   }
 
@@ -145,10 +175,12 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     for (let row = 0; row < height; row++) {
       const z = result.z + row * spacing;
       let level = 0;
+      let normal = 0;
       let along = 0;
       for (const wave of waves) {
         const eta = wave.amplitude * Math.cos(wave.phase + wave.kz * z - wave.omega * time);
         level += eta;
+        normal += eta * wave.normal;
         along += eta * wave.along;
       }
       const start = row * width;
@@ -156,7 +188,8 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       // Saturate the incoming swell in shallow water. Include the
       // second-order return current to avoid pumping water up the beach.
       const h = still + 0.6 * still * Math.tanh(level / (0.6 * still));
-      const u = (h - still) * Math.sqrt(gravity / still) * (2 - h / still);
+      const incident = 0.6 * still * Math.tanh(normal / (0.6 * still));
+      const u = incident * Math.sqrt(gravity / still) * (2 - h / still);
       const v = along * Math.sqrt(gravity / still);
       result.inflow += face(-1, start, false, h, u, v, 0) * spacing * dt;
       for (let i = start; i < start + width; i++) {
@@ -195,9 +228,10 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     const end = Math.abs(target) < Number.MAX_SAFE_INTEGER - 9 * ticks ? target : Math.floor((seconds % 86400) * ticks);
     const row = Math.round(cameraZ / spacing) - cameraRow;
     const shift = row - Math.round(result.z / spacing);
+    if (end !== tick) frozen = undefined;
     const reset = tick === undefined || end < tick || end - tick > 2 * ticks ||
-      Math.abs(shift) >= height;
-    place(row, reset ? height : shift, reset);
+      (end !== tick && Math.abs(shift) >= height);
+    place(row, reset ? height : shift, reset, end === tick ? seconds : undefined);
     if (reset) {
       // Start from the same initial state for frozen shots and continuous
       // playback through the first 12 seconds. Bound the cost of late seeks.

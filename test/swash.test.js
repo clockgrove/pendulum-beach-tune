@@ -10,10 +10,14 @@ function sample({ x, z, spacing, width, data, bed }, px, pz) {
   return { h, u, v, breaking, roof: bed[i] };
 }
 
-function edge({ x, z, spacing, width, data }, pz) {
+function edge({ x, z, spacing, width, data }, pz, interpolate = false) {
   const start = width * Math.round((pz - z) / spacing);
   for (let i = width - 1; i >= 0; i--) {
-    if (data[4 * (start + i)] > 0.005) return x + i * spacing;
+    const j = 4 * (start + i);
+    if (!(data[j] > 0.005)) continue;
+    // In calm water the 5 mm contour moves less than a whole cell.
+    const fraction = interpolate ? (data[j] - 0.005) / (data[j] - data[j + 4]) : 0;
+    return x + (i + fraction) * spacing;
   }
   assert.fail("missing waterline");
 }
@@ -38,25 +42,48 @@ function checkField({ data, bed, spacing, width, height, inflow }) {
 
 test("wetting and draining conserve cubic metres including signed boundary flux at all winds", () => {
   const winds = Array.from({ length: 31 }, (_, i) => i);
-  for (const wind of [...winds, 0.25, 13.5, 29.9]) {
-    const direction = Number.isInteger(wind) ? 0 : Math.PI / 3;
-    const { frame } = createSwash({ wind, direction });
+  const cases = [
+    ...winds.map((wind) => [wind, 0]),
+    ...[0.25, 13.5, 29.9].map((wind) => [wind, 60]),
+    [0, 90], [7, 90], [30, 90], [7, -90],
+    [0, 180], [7, 180], [30, 180],
+  ];
+  for (const [wind, heading] of cases) {
+    const label = `${wind} m/s at ${heading}°`;
+    const { frame } = createSwash({ wind, direction: heading * Math.PI / 180 });
     const first = frame(0);
     let initial = 0;
     for (const bed of first.bed) initial += Math.max(0, -bed);
     initial *= first.spacing ** 2;
+    const start = edge(first, 0, true);
+    let peak = start;
+    let reversed = false;
     let previous = first.inflow;
     let incoming = false;
     let outgoing = false;
     for (let t = 0; t <= 10; t += 0.5) {
       const field = frame(t);
       const error = checkField(field) - initial;
-      assert.ok(Math.abs(error) < 1e-5, `${wind} m/s at ${t}s lost ${-error} m³`);
+      assert.ok(Math.abs(error) < 1e-5, `${label} at ${t}s lost ${-error} m³`);
+      const reach = edge(field, 0, true);
+      if (heading === 180) {
+        assert.equal(reach, start);
+        for (let i = 0; i < field.bed.length; i++) {
+          assert.equal(field.data[i * 4], Math.max(0, -field.bed[i]));
+          assert.ok(Math.abs(field.data[i * 4 + 1]) < 1e-10 && Math.abs(field.data[i * 4 + 2]) < 1e-10);
+          assert.equal(field.data[i * 4 + 3], 0);
+        }
+      }
+      peak = Math.max(peak, reach);
+      reversed ||= peak > start + 0.001 && reach < peak - 0.001;
       incoming ||= field.inflow > previous;
       outgoing ||= field.inflow < previous;
       previous = field.inflow;
     }
-    assert.ok(incoming && outgoing, `one-way flux at ${wind} m/s`);
+    if (heading !== 180) {
+      assert.ok(incoming && outgoing, `one-way flux at ${label}`);
+      assert.ok(reversed, `no advance and retreat at ${label}`);
+    }
   }
 });
 
@@ -132,4 +159,34 @@ test("seeking and continuous playback agree, and the window follows the viewer",
   assert.ok(far.z < -100);
   checkField(far);
   checkField(frame(1e16, -100));
+});
+
+test("a crosswind crest carries more velocity along the shore than inland", () => {
+  const field = createSwash({ direction: Math.PI / 2 }).frame(2);
+  const { u, v } = sample(field, field.x, 0);
+  assert.ok(u > 0 && v > 1.5 * u);
+});
+
+test("storm run-up crosses x=7 before the landward texture fade", () => {
+  const field = createSwash({ wind: 30, seed: "8".codePointAt(0) }).frame(2);
+  assert.ok(sample(field, 7, -4.8).u > 0);
+  assert.ok(edge(field, -4.8) > 7.5);
+  const fade = field.x + (field.width - 1 - 10) * field.spacing;
+  for (let i = 0; i < field.height; i++) {
+    assert.ok(edge(field, field.z + i * field.spacing) < fade);
+  }
+});
+
+test("a frozen 24 m walk and return preserve the solved front and water balance", () => {
+  const { frame } = createSwash();
+  const field = frame(2);
+  const original = field.data.slice();
+  const volume = checkField(field);
+  for (let i = 1; i <= 30; i++) {
+    const z = 1.6 * Math.min(i, 30 - i);
+    const next = frame(2, z);
+    assert.ok(Math.abs(checkField(next) - volume) < 1e-5);
+    if (i === 15) assert.notEqual(edge(next, z - 3), edge(next, z + 3));
+  }
+  assert.deepEqual(field.data, original);
 });
