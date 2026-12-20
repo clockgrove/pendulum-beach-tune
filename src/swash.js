@@ -67,7 +67,6 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
   const history = new Float32Array(size * 4);
   const result = { width, height, x, z: 0, spacing, bed, data, history, inflow: 0 };
   const reach = new Float32Array(height);
-  const strand = new Float32Array(height);
   const rim = new Float32Array(height);
   const advanceFrom = new Float32Array(height);
   const dx = new Float32Array(size);
@@ -90,7 +89,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
     const origin = Math.round(result.z / spacing);
     frozen ??= {
       row: origin, tiles: new Map(), data: data.slice(), history: history.slice(),
-      rim: rim.slice(), advanceFrom: advanceFrom.slice(),
+      reach: reach.slice(), rim: rim.slice(), advanceFrom: advanceFrom.slice(),
     };
     const tiles = new Map();
     const side = Math.sign(row - frozen.row);
@@ -102,7 +101,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         if (!cached) {
           const model = createWindow({ wind, direction, seed });
           const { data, history } = model.frame(seconds, (start + cameraRow) * spacing);
-          cached = { data, history, rim: model.rim, advanceFrom: model.advanceFrom };
+          cached = { data, history, reach: model.reach, rim: model.rim, advanceFrom: model.advanceFrom };
         }
         tiles.set(start, cached);
       }
@@ -124,8 +123,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       const rowB = blend ? world - next : rowA;
       const first = rowA * width * 4;
       const second = rowB * width * 4;
-      reach[r] = a.history[first + 2] * (1 - blend) + b.history[second + 2] * blend;
-      strand[r] = a.history[first + 3] * (1 - blend) + b.history[second + 3] * blend;
+      reach[r] = a.reach[rowA] * (1 - blend) + b.reach[rowB] * blend;
       rim[r] = a.rim[rowA] * (1 - blend) + b.rim[rowB] * blend;
       advanceFrom[r] = a.advanceFrom[rowA] * (1 - blend) + b.advanceFrom[rowB] * blend;
       for (let col = 0; col < width; col++) {
@@ -144,6 +142,8 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         foam[i] = h ? (left * a.data[j + 3] + right * b.data[k + 3]) / h : 0;
         history[4 * i] = h ? (left * a.history[j] + right * b.history[k]) / h : 0;
         history[4 * i + 1] = h ? (left * a.history[j + 1] + right * b.history[k + 1]) / h : 0;
+        history[4 * i + 2] = a.history[j + 2] * (1 - blend) + b.history[k + 2] * blend;
+        history[4 * i + 3] = a.history[j + 3] * (1 - blend) + b.history[k + 3] * blend;
         speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * h));
       }
     }
@@ -162,7 +162,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       }
     }
     const start = shift > 0 ? size - count : 0;
-    for (const field of [depth, vx, vz, foam, bed, history, reach, strand, rim, advanceFrom]) {
+    for (const field of [depth, vx, vz, foam, bed, history, reach, rim, advanceFrom]) {
       const offset = (count / size) * field.length;
       if (shift > 0) field.copyWithin(0, offset);
       else field.copyWithin(offset, 0);
@@ -172,7 +172,6 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       const worldRow = row + r;
       const neighbour = shift > 0 ? start - width : count;
       reach[r] = reset ? x : reach[neighbour / width];
-      strand[r] = reset ? 0 : strand[neighbour / width];
       rim[r] = reset ? 0 : rim[neighbour / width];
       advanceFrom[r] = reset ? x : advanceFrom[neighbour / width];
       for (let col = 0; col < width; col++) {
@@ -187,6 +186,8 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         foam[i] = wet ? foam[near] : 0;
         history[4 * i] = wet ? history[4 * near] : 0;
         history[4 * i + 1] = wet ? history[4 * near + 1] : 0;
+        history[4 * i + 2] = reset ? x : history[4 * near + 2];
+        history[4 * i + 3] = reset ? 0 : history[4 * near + 3];
         if (!reset) result.inflow += depth[i] * spacing * spacing;
       }
     }
@@ -304,6 +305,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
   }
 
   function strandFoam() {
+    const decay = 1 - 1 / (5 * ticks);
     for (let r = 0; r < height; r++) {
       const start = r * width;
       let i = start + width - 1;
@@ -319,9 +321,23 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         rim[r] = Math.min(1, 12 * foam[i]);
         advanceFrom[r] = front;
       } else {
-        rim[r] *= 1 - 1 / (5 * ticks);
+        rim[r] *= decay;
       }
-      strand[r] = rim[r] * Math.min(1, (reach[r] - front) / 0.05);
+      const strength = rim[r] * Math.min(1, (reach[r] - front) / 0.05);
+      // Each sample follows its nearest exposed line. A shorter run-up
+      // leaves older bubbles in place until the front actually covers them.
+      for (let col = 0; col < width; col++) {
+        const j = 4 * (start + col) + 2;
+        const previous = history[j];
+        const px = x + col * spacing;
+        if (previous > front && previous !== reach[r] && history[j + 1] > 0 &&
+            (!strength || Math.abs(px - previous) < Math.abs(px - reach[r]))) {
+          history[j + 1] *= decay;
+        } else {
+          history[j] = reach[r];
+          history[j + 1] = strength;
+        }
+      }
     }
   }
 
@@ -363,12 +379,9 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       data[4 * i + 1] = vx[i];
       data[4 * i + 2] = vz[i];
       data[4 * i + 3] = foam[i];
-      const row = Math.floor(i / width);
-      history[4 * i + 2] = reach[row];
-      history[4 * i + 3] = strand[row];
     }
     return result;
   }
 
-  return { frame, rim, advanceFrom };
+  return { frame, reach, rim, advanceFrom };
 }
