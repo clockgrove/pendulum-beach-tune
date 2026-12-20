@@ -257,15 +257,20 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   let reflected = reflect(ray, n);
   let glancing = clamp(1.0 + dot(ray, n), 0.0, 1.0);
   let facing = dot(face, dir);
-  let thickness = smoothstep(0.08, 0.46, elevation);
-  let through = thickness * smoothstep(-0.12, 0.13, facing + 0.28 * dot(gradient, dir))
+  // Average the reflected sky over many unresolved facets at grazing angles.
+  let resolved = 1.0 - smoothstep(0.45, 3.0, footprint);
+  let thickness = smoothstep(0.08, 0.46, elevation) * resolved;
+  // Backlighting follows the elevated face, even when the tiny facets on it tip away.
+  let through = thickness * smoothstep(-0.12, 0.13, facing + 0.28 * length(face))
               * smoothstep(0.0, 0.92, dot(ray.xz, light.xz));
   let tilt = dot(gradient, dir);
   let bright = 1.0 - smoothstep(0.015, 0.17, 0.45 * facing + 0.55 * tilt);
   let sunset = view.sea.z == 2.0;
-  let deep = mix(vec3f(0.017, 0.236, 0.426), vec3f(0.113, 0.325, 0.296), through);
-  let sky = mix(vec3f(0.38, 0.61, 0.82), vec3f(0.17, 0.39, 0.71), smoothstep(0.0, 0.5, reflected.y));
-  let fresnel = bright * (0.39 + 0.55 * pow(glancing, 4.0)) * (1.0 - 0.94 * thickness);
+  let deep = mix(vec3f(0.017, 0.236, 0.426), vec3f(0.113, 0.333, 0.291), through);
+  let sky = mix(vec3f(0.38, 0.61, 0.82), vec3f(0.17, 0.39, 0.71),
+                smoothstep(0.0, 0.5, reflected.y) * resolved);
+  let fresnel = mix(0.58, bright * (0.39 + 0.55 * pow(glancing, 4.0))
+                         * (1.0 - 0.94 * thickness), resolved);
   var color = mix(deep, sky, fresnel);
   if (sunset) {
     color = mix(vec3f(0.137, 0.109, 0.104), vec3f(0.31, 0.29, 0.30), fresnel);
@@ -284,10 +289,11 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   let spread = (grazing + light.y) * roughness;
   let road = exp(-pow(azimuth / (2.0 * spread), 2.0));
   let sharp = exp(-pow(mismatch / (0.052 + 0.023 * energy), 2.0));
-  let unresolved = smoothstep(0.028, 0.115, width);
+  let unresolved = max(smoothstep(0.028, 0.115, width), 1.0 - resolved);
   let spark = mix(sharp, 0.085 * road, unresolved);
   if (view.sea.z == 1.0) {
-    let warmth = exp(-pow(azimuth / 0.70, 2.0)) * fresnel * (1.0 - haze);
+    let visibleSky = 1.0 - 0.84 * smoothstep(0.05, 0.16, facing) * (1.0 - thickness) * resolved;
+    let warmth = exp(-pow(azimuth / 0.70, 2.0)) * fresnel * (1.0 - haze) * visibleSky;
     color = mix(color, vec3f(1.01, 0.80, 0.49), min(0.85, 1.48 * warmth));
     color += vec3f(1.0, 0.72, 0.35) * spark * 0.48;
   } else {
