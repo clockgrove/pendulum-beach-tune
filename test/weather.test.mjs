@@ -180,7 +180,9 @@ test(
       await page.goto(`/index.html?view=${view}&t=12${query}`);
       const region = await sampleFrame(page);
       assert.equal(await page.getByLabel("Clouds").inputValue(), expected, view);
-      return region(0, 0, width, 44).light;
+      // Stop just above each preset's horizon at 320 × 180.
+      const skyRows = view === "open-sea-glitter" ? 58 : 76;
+      return region(0, 0, width, skyRows).light;
     }
     for (const view of ["sea", "golden-swell", "open-sea-glitter"]) {
       const cloudy = await sky(view, "", "scattered");
