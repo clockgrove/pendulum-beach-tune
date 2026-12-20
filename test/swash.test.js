@@ -3,10 +3,11 @@ import test from "node:test";
 import { createSwash } from "../src/swash.js";
 import { bedHeight } from "../src/terrain.js";
 import { rocks } from "../src/rocks.js";
-import { edge } from "./swash-edge.js";
+import { cell, edge } from "./swash-edge.js";
 
-function sample({ x, z, spacing, width, data, bed }, px, pz) {
-  const i = Math.round((px - x) / spacing) + width * Math.round((pz - z) / spacing);
+function sample(field, px, pz) {
+  const { data, bed } = field;
+  const i = cell(field, px, pz);
   const [h, u, v, breaking] = data.subarray(i * 4, i * 4 + 4);
   return { h, u, v, breaking, roof: bed[i] };
 }

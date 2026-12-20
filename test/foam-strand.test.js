@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSwash } from "../src/swash.js";
+import { cell } from "./swash-edge.js";
 
 test("a shorter run-up leaves the exposed high-water line fading until rewet", () => {
   const { frame } = createSwash();
-  const { x, z, width, spacing, data, history } = frame(471 / 60);
-  const row = width * Math.round((-3.4 - z) / spacing);
-  const i = 4 * (row + Math.round((3.4 - x) / spacing));
+  const field = frame(471 / 60);
+  const { data, history } = field;
+  const i = 4 * cell(field, 3.4, -3.4);
   const reach = history[i + 2];
   let strength = history[i + 3];
   assert.ok(reach > 3.45 && reach < 3.46 && strength > 0.21);
@@ -27,10 +28,10 @@ test("successive retreats can leave two distinct lines on the same row", () => {
   const { frame } = createSwash();
   frame(11);
   frame(13);
-  const { x, z, width, spacing, history } = frame(15);
-  const row = width * Math.round((7 - z) / spacing);
+  const field = frame(15);
+  const { history } = field;
   for (const px of [1.4, 3.4]) {
-    const i = 4 * (row + Math.round((px - x) / spacing));
+    const i = 4 * cell(field, px, 7);
     assert.ok(Math.abs(history[i + 2] - px) < 0.03);
     assert.ok(history[i + 3] > 0.15);
   }

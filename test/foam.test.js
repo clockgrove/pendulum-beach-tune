@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSwash } from "../src/swash.js";
-import { edge } from "./swash-edge.js";
-
-function cell({ x, z, spacing, width }, px, pz) {
-  return Math.round((px - x) / spacing) + width * Math.round((pz - z) / spacing);
-}
+import { cell, edge } from "./swash-edge.js";
 
 test("water hitting the reef entrains new air below the breaking threshold", () => {
   const { frame } = createSwash();
