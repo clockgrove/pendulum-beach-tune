@@ -170,6 +170,23 @@ fn randomPhase(band: i32) -> vec4f {
                          hash(vec2i(2, band)), hash(vec2i(3, band)));
 }
 
+// Tilt from short, wind-stretched groups of capillaries. At low angles
+// their extent along the crest can stay resolved across many pixels even
+// when the projected length down the face is smaller than a pixel.
+fn capillaries(p: vec2f, width: f32) -> vec2f {
+  var tilt = vec2f(0.0);
+  for (var i = 0; i < 5; i++) {
+    let frequency = 3.7 * pow(2.24, f32(i));
+    let footprint = frequency * width;
+    if (footprint >= 1.0) { break; }
+    let q = p * frequency - vec2f(0.86, 0.08) * sqrt(frequency) * view.frame.z;
+    let across = noise(q * vec2f(0.32, 1.0), footprint);
+    let along = noise(q * vec2f(0.68, 0.88) + vec2f(35.5, across), footprint);
+    tilt += vec2f(across + 0.35 * along, along - 0.23 * across);
+  }
+  return tilt;
+}
+
 fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   let heading = vec2f(cos(view.sea.y), sin(view.sea.y));
   let basis = mat2x2f(heading, vec2f(-heading.y, heading.x));
@@ -232,6 +249,8 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
     p += ripple * (0.4 / scale);
   }
 
+  let facets = capillaries(p, width) * energy;
+  gradient += vec2f(0.245, 0.195) * facets;
   let light = lightDirection();
   let normal = basis * gradient;
   let n = normalize(vec3f(-normal.x, 1.0, -normal.y));
@@ -241,18 +260,19 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   let thickness = smoothstep(0.08, 0.46, elevation);
   let through = thickness * smoothstep(-0.12, 0.13, facing + 0.28 * dot(gradient, dir))
               * smoothstep(0.0, 0.92, dot(ray.xz, light.xz));
-  let bright = 1.0 - smoothstep(0.0, 0.19, 0.62 * facing + 0.38 * dot(gradient, dir));
+  let tilt = dot(gradient, dir);
+  let bright = 1.0 - smoothstep(0.015, 0.17, 0.45 * facing + 0.55 * tilt);
   let sunset = view.sea.z == 2.0;
-  let deep = mix(vec3f(0.042, 0.251, 0.446), vec3f(0.14, 0.36, 0.295), through);
+  let deep = mix(vec3f(0.017, 0.236, 0.426), vec3f(0.113, 0.325, 0.296), through);
   let sky = mix(vec3f(0.38, 0.61, 0.82), vec3f(0.17, 0.39, 0.71), smoothstep(0.0, 0.5, reflected.y));
-  let fresnel = bright * (0.36 + 0.58 * pow(glancing, 4.0)) * (1.0 - 0.9 * thickness);
+  let fresnel = bright * (0.39 + 0.55 * pow(glancing, 4.0)) * (1.0 - 0.94 * thickness);
   var color = mix(deep, sky, fresnel);
   if (sunset) {
-    color = mix(vec3f(0.132, 0.10, 0.094), vec3f(0.29, 0.27, 0.28), fresnel);
+    color = mix(vec3f(0.137, 0.109, 0.104), vec3f(0.31, 0.29, 0.30), fresnel);
   }
 
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(light.xz));
-  let haze = 1.0 - exp(-distance * 0.003);
+  let haze = 1.0 - exp(-distance * 0.003 - smoothstep(27.0, 135.0, distance));
   let horizon = select(vec3f(0.35, 0.50, 0.62), vec3f(0.21, 0.17, 0.16), sunset);
   color = mix(color, horizon, haze);
 
@@ -264,14 +284,14 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   let spread = (grazing + light.y) * roughness;
   let road = exp(-pow(azimuth / (2.0 * spread), 2.0));
   let sharp = exp(-pow(mismatch / (0.052 + 0.023 * energy), 2.0));
-  let unresolved = smoothstep(0.18, 3.5, footprint);
+  let unresolved = smoothstep(0.028, 0.115, width);
   let spark = mix(sharp, 0.085 * road, unresolved);
   if (view.sea.z == 1.0) {
-    let warmth = exp(-pow(azimuth / 0.52, 2.0)) * fresnel;
-    color = mix(color, vec3f(1.08, 0.84, 0.44), min(1.0, 1.76 * warmth));
+    let warmth = exp(-pow(azimuth / 0.70, 2.0)) * fresnel * (1.0 - haze);
+    color = mix(color, vec3f(1.01, 0.80, 0.49), min(0.85, 1.48 * warmth));
     color += vec3f(1.0, 0.72, 0.35) * spark * 0.48;
   } else {
-    color += vec3f(0.39, 0.166, 0.014) * road * (0.48 + 0.78 * fresnel);
+    color += vec3f(0.40, 0.176, 0.018) * road * (0.44 + 0.82 * fresnel);
     color += vec3f(1.0, 0.74, 0.35) * spark * 1.86;
   }
   return color;
