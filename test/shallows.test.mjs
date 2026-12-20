@@ -59,7 +59,23 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
       return;
     }
   }
-  let color = strand(ray, p, vec2f(pixel), pixel, direct);
+  let toSea = eye().y / max(0.000001, -ray.y);
+  if (row < 3u) {
+    // Move the eye to keep the same viewing angle at each depth.
+    let origin = p - ray.xz * toSea;
+    view.lens.x = origin.x;
+    view.pose.w = origin.y;
+  }
+  let color = shoreSurface(ray, p, vec2f(pixel), toSea, pixel, direct);
+  if (row == 2u) {
+    let shallow = strand(ray, p, vec2f(pixel), pixel, direct);
+    let deep = seaSurface(ray, toSea, pixel, direct);
+    // At −15 m in a 7 m/s wind, the blend is seven eighths through the surf band.
+    let mixed = mix(shallow, deep, smoothstep(0.0, 1.0, 7.0 / 8.0));
+    let separation = distance(deep, shallow);
+    let matches = separation > 0.001 && distance(color, mixed) < 0.001 * separation;
+    samples[7][id.x] = vec4f(shallow, select(0.0, 1.0, matches));
+  }
   samples[row][id.x] = vec4f(color, distance(color, expected));
 }
 `;
@@ -74,7 +90,7 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
     const module = device.createShaderModule({ code });
-    const size = 7 * 64 * 4 * Float32Array.BYTES_PER_ELEMENT;
+    const size = 8 * 64 * 4 * Float32Array.BYTES_PER_ELEMENT;
     const view = device.createBuffer({
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -102,14 +118,15 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       return { pipeline, group, z, seed };
     }
     async function sample({ pipeline, group, z, seed }, time) {
+      const wind = 7;
       device.queue.writeBuffer(
         view,
         0,
         new Float32Array([
           1920, 1080, time, seed.codePointAt(0),
           0, 0, 0.24, z,
-          0, 0, 0, 0, // calm shore
-          0, 0, 0, 0, // clear golden hour
+          wind, 0, 0, 2, // shore, high quality
+          0, 0, time * wind, 0, // clear golden hour
         ]),
       );
       const encoder = device.createCommandEncoder();
@@ -122,7 +139,7 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       device.queue.submit([encoder.finish()]);
       await readback.mapAsync(GPUMapMode.READ);
       const values = new Float32Array(readback.getMappedRange());
-      const rows = Array.from({ length: 7 }, (_, row) =>
+      const rows = Array.from({ length: 8 }, (_, row) =>
         Array.from({ length: 64 }, (_, i) => {
           const offset = 4 * (row * 64 + i);
           return Array.from(values.subarray(offset, offset + 4));
@@ -142,7 +159,7 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
   assert.ok(before[2] < 0.001, "the pebble is exposed at 9 seconds");
   assert.ok(during[3] < 0.001, "the pebble shows through clear wash at 12 seconds");
 
-  const [sand, green, blue, sky, sun, lit, shade] = first;
+  const [sand, green, blue, sky, sun, lit, shade, blend] = first;
   // Foam can hide individual samples along the strip.
   const most = (row, matches) => row.filter(matches).length > row.length / 2;
   assert.ok(
@@ -151,6 +168,8 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
   );
   assert.ok(most(green, ([r, g, b]) => g > r && g > b), "green in deeper water");
   assert.ok(most(blue, ([r, g, b]) => b > g && g > r), "blue offshore");
+  assert.ok(most(blend, ([r, g, b]) => b > g && g > r), "blue beneath the offshore blend");
+  assert.ok(most(blend, ([, , , matches]) => matches === 1), "offshore blend at −15 m");
   assert.ok(most(sky, ([, , , error]) => error < 0.15), "grazing rays show the reflected sky");
   assert.ok(most(sun, ([r]) => r > 1.05), "bright solar glints at the mirror angle");
 

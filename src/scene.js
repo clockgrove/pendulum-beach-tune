@@ -619,6 +619,19 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32, direct: f32) -> vec3f {
   return dusk(mix(color, haze, mist), vec3f(0.012, 0.02, 0.044));
 }
 
+fn shoreSurface(ray: vec3f, p: vec2f, span: vec2f, toSea: f32, pixel: f32, direct: f32) -> vec3f {
+  var color: vec3f;
+  // In calm air the band of breaking waves contracts toward shore.
+  let surf = smoothstep(8.0, 16.0, -p.x);
+  let calm = smoothstep(2.0, 6.0, -p.x);
+  let offshore = mix(calm, surf, smoothstep(0.0, 7.0, view.sea.x));
+  if (offshore < 1.0) { color = strand(ray, p, span, pixel, direct); }
+  if (offshore > 0.0) {
+    color = mix(color, seaSurface(ray, toSea, pixel, direct), offshore);
+  }
+  return color;
+}
+
 fn litSky(ray: vec3f, pixel: f32) -> vec3f {
   var color: vec3f;
   if (offshoreStudy()) {
@@ -676,14 +689,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if (hit.w < 0.0) {
       if (down > 0.0 || ray.y < 0.0) {
         let direct = sunlight(p, max(0.0, bedHeight(p)), max(span.x, span.y));
-        // In calm air the band of breaking waves contracts toward shore.
-        let surf = smoothstep(8.0, 16.0, -p.x);
-        let calm = smoothstep(2.0, 6.0, -p.x);
-        let offshore = mix(calm, surf, smoothstep(0.0, 7.0, view.sea.x));
-        if (offshore < 1.0) { color = strand(ray, p, span, pixel, direct); }
-        if (offshore > 0.0) {
-          color = mix(color, seaSurface(ray, toSea, pixel, direct), offshore);
-        }
+        color = shoreSurface(ray, p, span, toSea, pixel, direct);
       } else {
         color = litSky(ray, pixel);
       }
