@@ -227,7 +227,9 @@ async function renderer(device) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     // Integrate live wind so changing speed keeps the clouds in place.
-    drift = frozen ? time * weather.wind : drift + (seconds - lastTime) * weather.wind;
+    drift = frozen
+      ? time * weather.wind
+      : drift + (seconds - lastTime) * weather.wind;
     lastTime = seconds;
     values.set([
       w,

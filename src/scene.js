@@ -119,11 +119,25 @@ fn cloudLayer(ray: vec3f, pixel: f32, background: vec3f) -> vec3f {
   let shade = vec3f(0.255, 0.29, 0.37) + 0.14 * relief + vec3f(0.39, 0.18, 0.05) * glow;
   let bright = vec3f(1.0, 0.72, 0.48) * (0.36 + 1.15 * glow);
   var cloud = shade + bright * (0.25 * (1.0 - thick) + 0.62 * rim);
+  let alpha = smoothstep(0.025, 0.16, mass) * fade;
   if (rise < 0.0) {
+    // Continue through the deck under broken edges to catch the shaded sides.
+    var through = background;
+    if (alpha < 1.0) {
+      for (var step = 3.0; step >= 1.0; step -= 1.0) {
+        let side = q + ray.xz * (step * 5.0 / (136.0 * h));
+        let cover = density(side, span) + 0.08 * detail(side * 37.0, span * 37.0);
+        let wall = vec3f(0.56, 0.55, 0.55) + 0.08 * relief - 0.055 * step;
+        through = mix(through, dusk(wall, vec3f(0.018, 0.026, 0.06)), smoothstep(0.06, 0.21, cover));
+      }
+    }
     cloud = vec3f(0.675, 0.663, 0.648) + 0.18 * relief + 0.1 * rim;
     cloud = mix(shade, cloud, smoothstep(0.01, 0.18, mass));
+    let deck = mix(through, dusk(cloud, vec3f(0.018, 0.026, 0.06)), alpha);
+    let glare = exp(-2.3 * length(normalize(ray.xz) - normalize(sun.xz)));
+    let haze = vec3f(0.58, 0.6, 0.65) + vec3f(0.52, 0.35, 0.07) * glare;
+    return mix(deck, dusk(haze, vec3f(0.015, 0.024, 0.047)), smoothstep(600.0, 1560.0, reach));
   }
-  let alpha = smoothstep(0.025, 0.16, mass) * fade;
   return mix(background, dusk(cloud, vec3f(0.018, 0.026, 0.06)), alpha);
 }
 
@@ -394,7 +408,14 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32, direct: f32) -> vec3f {
     color += vec3f(0.40, 0.176, 0.018) * road * (0.44 + 0.82 * fresnel);
     color += vec3f(1.0, 0.74, 0.35) * spark * 1.86;
   }
-  return dusk(mix(diffuse * 0.73, color, direct), vec3f(0.012, 0.025, 0.047));
+  var water = mix(diffuse * 0.73, color, direct);
+  if (view.weather.y == 1.0) {
+    // Haze scatters light into distant shadows and softens the sunlit water beyond.
+    let mist = 1.0 - exp(-distance * 0.018);
+    let horizonLight = atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.54;
+    water = mix(water, horizonLight, 0.85 * mist) + wrinkling * mist;
+  }
+  return dusk(water, vec3f(0.012, 0.025, 0.047));
 }
 
 fn strand(ray: vec3f, p: vec2f, span: vec2f, direct: f32) -> vec3f {
@@ -502,7 +523,9 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     } else {
       color = skyLight(ray, pixel);
     }
-    color = dusk(color, vec3f(0.024, 0.055, 0.108));
+    let glow = exp(-3.0 * length(ray - lightDirection()) - 5.0 * max(ray.y, 0.0));
+    let afterglow = vec3f(0.26, 0.077, -0.014) * glow;
+    color = dusk(color, vec3f(0.024, 0.055, 0.108) + afterglow);
   }
   color = cloudLayer(ray, pixel, color);
   if (shore) { color = headlands(ray, pixel, color); }
