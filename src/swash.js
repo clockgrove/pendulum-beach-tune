@@ -55,11 +55,23 @@ function ground(x, z) {
   return elevation;
 }
 
-export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
+export function createSwash(options = {}) {
+  return { frame: createWindow(options).frame };
+}
+
+function createWindow({ wind = 7, direction = 0, seed = 49 }) {
   const waves = spectrum(wind, direction, seed);
   const bed = new Float32Array(size);
   const data = new Float32Array(size * 4);
-  const result = { width, height, x, z: 0, spacing, bed, data, inflow: 0 };
+  // Flow displacement xz, then the stranded line's world x and concentration.
+  const history = new Float32Array(size * 4);
+  const result = { width, height, x, z: 0, spacing, bed, data, history, inflow: 0 };
+  const reach = new Float32Array(height);
+  const strand = new Float32Array(height);
+  const rim = new Float32Array(height);
+  const advanceFrom = new Float32Array(height);
+  const dx = new Float32Array(size);
+  const dz = new Float32Array(size);
   const depth = new Float64Array(size);
   const vx = new Float64Array(size);
   const vz = new Float64Array(size);
@@ -76,16 +88,23 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
   let frozen;
   function frozenWindow(row, seconds) {
     const origin = Math.round(result.z / spacing);
-    frozen ??= { row: origin, data: data.slice(), tiles: new Map() };
+    frozen ??= {
+      row: origin, tiles: new Map(), data: data.slice(), history: history.slice(),
+      rim: rim.slice(), advanceFrom: advanceFrom.slice(),
+    };
     const tiles = new Map();
     const side = Math.sign(row - frozen.row);
     const stride = height / 2;
     function tile(start) {
-      if (start === frozen.row) return frozen.data;
+      if (start === frozen.row) return frozen;
       if (!tiles.has(start)) {
-        const cached = frozen.tiles.get(start);
-        tiles.set(start, cached ?? createSwash({ wind, direction, seed })
-          .frame(seconds, (start + cameraRow) * spacing).data);
+        let cached = frozen.tiles.get(start);
+        if (!cached) {
+          const model = createWindow({ wind, direction, seed });
+          const { data, history } = model.frame(seconds, (start + cameraRow) * spacing);
+          cached = { data, history, rim: model.rim, advanceFrom: model.advanceFrom };
+        }
+        tiles.set(start, cached);
       }
       return tiles.get(start);
     }
@@ -101,20 +120,30 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       const blend = t * t * (3 - 2 * t);
       const next = start + side * stride;
       const b = blend ? tile(next) : a;
+      const rowA = world - start;
+      const rowB = blend ? world - next : rowA;
+      const first = rowA * width * 4;
+      const second = rowB * width * 4;
+      reach[r] = a.history[first + 2] * (1 - blend) + b.history[second + 2] * blend;
+      strand[r] = a.history[first + 3] * (1 - blend) + b.history[second + 3] * blend;
+      rim[r] = a.rim[rowA] * (1 - blend) + b.rim[rowB] * blend;
+      advanceFrom[r] = a.advanceFrom[rowA] * (1 - blend) + b.advanceFrom[rowB] * blend;
       for (let col = 0; col < width; col++) {
         const i = r * width + col;
-        const j = ((world - start) * width + col) * 4;
-        const k = blend ? ((world - next) * width + col) * 4 : j;
+        const j = first + col * 4;
+        const k = second + col * 4;
         // Mix conserved quantities so a dry cell adds no momentum or foam.
-        const left = a[j] * (1 - blend);
-        const right = b[k] * blend;
+        const left = a.data[j] * (1 - blend);
+        const right = b.data[k] * blend;
         const h = left + right;
         result.inflow += (h - depth[i]) * spacing * spacing;
         bed[i] = ground(x + col * spacing, world * spacing);
         depth[i] = h;
-        vx[i] = h ? (left * a[j + 1] + right * b[k + 1]) / h : 0;
-        vz[i] = h ? (left * a[j + 2] + right * b[k + 2]) / h : 0;
-        foam[i] = h ? (left * a[j + 3] + right * b[k + 3]) / h : 0;
+        vx[i] = h ? (left * a.data[j + 1] + right * b.data[k + 1]) / h : 0;
+        vz[i] = h ? (left * a.data[j + 2] + right * b.data[k + 2]) / h : 0;
+        foam[i] = h ? (left * a.data[j + 3] + right * b.data[k + 3]) / h : 0;
+        history[4 * i] = h ? (left * a.history[j] + right * b.history[k]) / h : 0;
+        history[4 * i + 1] = h ? (left * a.history[j + 1] + right * b.history[k + 1]) / h : 0;
         speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * h));
       }
     }
@@ -133,22 +162,31 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       }
     }
     const start = shift > 0 ? size - count : 0;
-    for (const field of [depth, vx, vz, foam, bed]) {
-      if (shift > 0) field.copyWithin(0, count);
-      else field.copyWithin(count, 0);
+    for (const field of [depth, vx, vz, foam, bed, history, reach, strand, rim, advanceFrom]) {
+      const offset = (count / size) * field.length;
+      if (shift > 0) field.copyWithin(0, offset);
+      else field.copyWithin(offset, 0);
     }
     for (let base = start; base < start + count; base += width) {
-      const worldRow = row + base / width;
+      const r = base / width;
+      const worldRow = row + r;
+      const neighbour = shift > 0 ? start - width : count;
+      reach[r] = reset ? x : reach[neighbour / width];
+      strand[r] = reset ? 0 : strand[neighbour / width];
+      rim[r] = reset ? 0 : rim[neighbour / width];
+      advanceFrom[r] = reset ? x : advanceFrom[neighbour / width];
       for (let col = 0; col < width; col++) {
         const i = base + col;
         bed[i] = ground(x + col * spacing, worldRow * spacing);
-        const near = (shift > 0 ? start - width : count) + col;
+        const near = neighbour + col;
         const level = reset || !depth[near] ? 0 : depth[near] + bed[near];
         depth[i] = Math.max(0, level - bed[i]);
         const wet = !reset && depth[i] > 0;
         vx[i] = wet ? vx[near] : 0;
         vz[i] = wet ? vz[near] : 0;
         foam[i] = wet ? foam[near] : 0;
+        history[4 * i] = wet ? history[4 * near] : 0;
+        history[4 * i + 1] = wet ? history[4 * near + 1] : 0;
         if (!reset) result.inflow += depth[i] * spacing * spacing;
       }
     }
@@ -158,11 +196,18 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
   // flux. Remove each side's resting pressure to balance the bed slope.
   function face(i, j, across, left, u, v, air) {
     const step = i < 0 ? 0 : bed[j] - bed[i];
+    const right = across ? vz[j] : vx[j];
+    const normal = across ? v : u;
+    // Sand rises just 11 mm per cell. A taller step is a rock face,
+    // where even a completely blocked flux can entrain air on impact.
+    if (step > 0.04 && normal > 0.1) {
+      bubbles[i] += 2 * Math.min(step, left) * (normal - 0.1);
+    } else if (step < -0.04 && right < -0.1) {
+      bubbles[j] += 2 * Math.min(-step, depth[j]) * (-right - 0.1);
+    }
     const a = Math.max(0, left - Math.max(0, step));
     const b = Math.max(0, depth[j] + Math.min(0, step));
     if (a + b === 0) return 0;
-    const right = across ? vz[j] : vx[j];
-    const normal = across ? v : u;
     const ca = Math.sqrt(gravity * a);
     const cb = Math.sqrt(gravity * b);
     const plus = Math.max(0, normal + ca, right + cb);
@@ -174,18 +219,24 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     const fx = out * u + back * vx[j];
     const fz = out * v + back * vz[j];
     const white = out * air + back * foam[j];
+    const flowX = (i < 0 ? 0 : out * history[4 * i]) + back * history[4 * j];
+    const flowZ = (i < 0 ? 0 : out * history[4 * i + 1]) + back * history[4 * j + 1];
     const head = 0.5 * gravity * (a * a - b * b);
     if (i >= 0) {
       volume[i] -= flux;
       mx[i] -= fx;
       mz[i] -= fz;
       bubbles[i] -= white;
+      dx[i] -= flowX;
+      dz[i] -= flowZ;
       (across ? mz : mx)[i] += (1 - weight) * head;
     }
     volume[j] += flux;
     mx[j] += fx;
     mz[j] += fz;
     bubbles[j] += white;
+    dx[j] += flowX;
+    dz[j] += flowZ;
     (across ? mz : mx)[j] += weight * head;
     return flux;
   }
@@ -196,6 +247,8 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     mx.fill(0);
     mz.fill(0);
     bubbles.fill(0);
+    dx.fill(0);
+    dz.fill(0);
     for (let row = 0; row < height; row++) {
       const z = result.z + row * spacing;
       let level = 0;
@@ -228,7 +281,7 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       const h = old + ratio * volume[i];
       depth[i] = h;
       if (h < 0.0002) {
-        vx[i] = vz[i] = foam[i] = 0;
+        vx[i] = vz[i] = foam[i] = history[4 * i] = history[4 * i + 1] = 0;
         continue;
       }
       const u = (old * vx[i] + ratio * mx[i]) / h;
@@ -242,7 +295,33 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       // wave height exceeds ~0.78 of still depth. Carry the air downstream.
       const crest = h + bed[i] - 0.39 * Math.max(0, -bed[i]);
       const breaking = Math.max(0, Math.min(1, crest * 15, volume[i] * 12));
-      foam[i] = Math.max(breaking, ((old * foam[i] + ratio * bubbles[i]) / h) * (1 - dt));
+      foam[i] = Math.max(breaking, Math.min(1, ((old * foam[i] + ratio * bubbles[i]) / h) * (1 - 0.5 * dt)));
+      // The same water flux transports the texture origin. Integrate the
+      // local velocity and bound old displacements on long-running walks.
+      history[4 * i] = Math.max(-20, Math.min(20, (old * history[4 * i] + ratio * dx[i]) / h + dt * vx[i]));
+      history[4 * i + 1] = Math.max(-20, Math.min(20, (old * history[4 * i + 1] + ratio * dz[i]) / h + dt * vz[i]));
+    }
+  }
+
+  function strandFoam() {
+    for (let r = 0; r < height; r++) {
+      const start = r * width;
+      let i = start + width - 1;
+      while (i > start && depth[i] < 0.005) i--;
+      const fraction = i === start + width - 1 ? 0 : (depth[i] - 0.005) / (depth[i] - depth[i + 1]);
+      const front = Math.fround(x + (i - start + fraction) * spacing);
+      // Hold the turning point on retreat. A fresh run-up of one cell
+      // can leave its own line even if it falls short of the old one.
+      advanceFrom[r] = Math.min(front, advanceFrom[r]);
+      if (front >= reach[r] || front - advanceFrom[r] > spacing) {
+        reach[r] = front;
+        // Concentrate a cell of bubbles into a narrow band on the sand.
+        rim[r] = Math.min(1, 12 * foam[i]);
+        advanceFrom[r] = front;
+      } else {
+        rim[r] *= 1 - 1 / (5 * ticks);
+      }
+      strand[r] = rim[r] * Math.min(1, (reach[r] - front) / 0.05);
     }
   }
 
@@ -276,6 +355,7 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
         advance((tick + 1) / ticks - remaining, step);
         remaining -= step;
       }
+      strandFoam();
       tick++;
     }
     for (let i = 0; i < size; i++) {
@@ -283,9 +363,12 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
       data[4 * i + 1] = vx[i];
       data[4 * i + 2] = vz[i];
       data[4 * i + 3] = foam[i];
+      const row = Math.floor(i / width);
+      history[4 * i + 2] = reach[row];
+      history[4 * i + 3] = strand[row];
     }
     return result;
   }
 
-  return { frame };
+  return { frame, rim, advanceFrom };
 }
