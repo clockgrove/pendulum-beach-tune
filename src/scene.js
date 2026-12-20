@@ -259,6 +259,17 @@ fn offshoreSky(ray: vec3f, pixel: f32) -> vec3f {
 }
 
 // Four travelling components per band, in metres in the wind's frame.
+const swellX = vec4f(0.3721, 0.5248, 0.8869, 1.2668);
+const swellZ = vec4f(-0.095, -0.247, -0.0133, -0.2436);
+const swellA = vec4f(0.20, 0.168, 0.113, 0.066);
+const chopX = vec4f(1.62, 2.49, 3.47, 4.12);
+const chopZ = vec4f(0.68, -1.01, 1.74, -3.21);
+const chopA = vec4f(0.028, 0.017, 0.011, 0.008);
+
+fn seaEnergy() -> f32 {
+  return 0.08 + 1.84 * view.sea.x / (view.sea.x + 7.0);
+}
+
 struct Waves {
   kx: vec4f,
   kz: vec4f,
@@ -304,19 +315,16 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32, direct: f32) -> vec3f {
   let basis = mat2x2f(heading, vec2f(-heading.y, heading.x));
   let origin = eye().xz * basis;
   let dir = ray.xz * basis;
-  let speed = view.sea.x;
-  let energy = 0.08 + 1.84 * speed / (speed + 7.0);
+  let energy = seaEnergy();
   let stretch = 1.0 / (0.65 + 0.35 * energy);
   let grazing = max(-ray.y, 0.0001);
   let width = pixel * distance;
   let footprint = width / grazing;
 
-  let swell = waves(vec4f(0.3721, 0.5248, 0.8869, 1.2668) * stretch,
-                    vec4f(-0.095, -0.247, -0.0133, -0.2436) * stretch,
+  let swell = waves(swellX * stretch, swellZ * stretch,
                     randomPhase(0) + vec4f(2.563, 0.408, 1.438, 4.794),
-                    energy * vec4f(0.20, 0.168, 0.113, 0.066), footprint);
-  let chop = waves(vec4f(1.62, 2.49, 3.47, 4.12), vec4f(0.68, -1.01, 1.74, -3.21),
-                   randomPhase(1), energy * vec4f(0.028, 0.017, 0.011, 0.008), footprint);
+                    energy * swellA, footprint);
+  let chop = waves(chopX, chopZ, randomPhase(1), energy * chopA, footprint);
 
   // Trace the nearest face between the maximum crest and trough. At a grazing
   // angle bound the search length and let only the resolved normals survive.
@@ -609,6 +617,19 @@ fn coastBlend(z: f32) -> f32 {
   return 1.0 - smoothstep(0.4 * band, band, min(along, extent - along));
 }
 
+// RMS shore-normal amplitude relative to an onshore wind. The wavelength
+// stretch cancels in the projection, just as in the solver's boundary flux.
+fn incidentFraction() -> f32 {
+  let c = cos(view.sea.y);
+  let s = sin(view.sea.y);
+  const a = swellA / sqrt(swellX * swellX + swellZ * swellZ);
+  const b = chopA / sqrt(chopX * chopX + chopZ * chopZ);
+  const onshore = dot(a * swellX, a * swellX) + dot(b * chopX, b * chopX);
+  let swell = a * max(vec4f(0), c * swellX - s * swellZ);
+  let chop = b * max(vec4f(0), c * chopX - s * chopZ);
+  return sqrt((dot(swell, swell) + dot(chop, chop)) / onshore);
+}
+
 fn pixelSize() -> f32 {
   return max(lensScale / uniforms.frame.y, 0.73 / uniforms.frame.x);
 }
@@ -641,7 +662,9 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let light = rockLight(point, footprint, direct);
   color *= light;
   let sheet = sheetAt(p);
-  let continuation = coastBlend(p.y);
+  let incident = incidentFraction();
+  let activeSurf = smoothstep(0.0, 0.1, incident);
+  let continuation = activeSurf * coastBlend(p.y);
   var depth = sheet.flow.x;
   var breaker = sheet.flow.w;
   var swell = vec2f(0);
@@ -650,10 +673,10 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let t = view.frame.z;
     let along = abs(p.y - view.pose.w);
     let bend = 0.00044 * along * along / (1.0 + 0.0016 * along);
-    let wind = view.sea.x / (view.sea.x + 7.0);
+    let wind = incident * seaEnergy() / 1.92;
     let tide = sin(0.83 * t - 0.47 * p.y + coast * 2.0);
-    shore = wind * (3.8 + tide * 1.45) + 1.8 * coast - bend - p.x
-          + 0.37 * noise(vec2f(p.y * 1.52, t * 0.4), 1.52 * span.y);
+    let scallop = 0.37 * noise(vec2f(p.y * 1.52, t * 0.4), 1.52 * span.y);
+    shore = wind * (3.8 + tide * 1.45) + incident * (1.8 * coast - bend + scallop) - p.x;
     depth = mix(depth, max(0.0, shore * 0.055), continuation);
 
     let chop = detail(p * vec2f(1.12, 2.1) - t * vec2f(0.91, 0.74), 1.4 * footprint);
@@ -661,7 +684,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let wave = p.x * 1.48 + broad * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10;
     let resolved = 1.0 - smoothstep(0.4, 2.8, footprint);
     let crest = (1.0 - smoothstep(0.07, 0.67, abs(sin(wave * 0.5)))) * resolved;
-    swell = vec2f(0.11 * sin(wave) * resolved + 0.29 * chop, 0.22 * broad + 0.32 * chop);
+    swell = incident * vec2f(0.11 * sin(wave) * resolved + 0.29 * chop, 0.22 * broad + 0.32 * chop);
     breaker = mix(breaker, wind * crest * smoothstep(0.5, 2.0, shore), continuation);
   }
   if (depth > 0.001 || (continuation > 0.0 && shore > -0.1)) {
@@ -673,10 +696,10 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let south = sheetAt(p - dx.yx);
     let slope = vec2f(east.elevation - west.elevation, north.elevation - south.elevation) / cellSize;
     let gradient = vec2f(east.flow.x - west.flow.x, north.flow.x - south.flow.x) / cellSize;
-    let froth = frothAt(p, velocity, footprint);
+    let froth = activeSurf * frothAt(p, velocity, footprint);
     let ripple = capillaries(p - velocity * 0.09, footprint);
     let speed = length(velocity);
-    let motion = max(continuation, smoothstep(0.0, 0.5, speed));
+    let motion = max(incident * continuation, smoothstep(0.0, 0.5, speed));
     let rough = 0.084 * motion + min(0.11, 0.041 * speed) + 0.15 * breaker;
     let tilt = mix(slope, swell, continuation) + rough * ripple;
     let normal = normalize(vec3f(-tilt.x, 1, -tilt.y));
@@ -724,7 +747,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let rafts = exp(-3.5 * max(0.0, edge));
     let bubbles = smoothstep(0.32, 0.59, lace + rafts * 0.69 + breaker * 0.86 + runoff * 0.54);
     let breaking = smoothstep(0.26, 0.89, max(rafts, max(breaker, runoff)));
-    let foam = max(rim, bubbles * breaking) * (1.0 - smoothstep(0.3, 1.5, footprint));
+    let foam = activeSurf * max(rim, bubbles * breaking) * (1.0 - smoothstep(0.3, 1.5, footprint));
     let white = vec3f(0.84, 0.86, 0.92) + 0.16 * lace + 0.11 * dot(normal, sun);
     surface = mix(surface, mix(vec3f(0.59, 0.62, 0.65), white, direct) * light, foam);
     color = mix(color, surface, water);

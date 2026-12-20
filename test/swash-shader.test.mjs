@@ -10,6 +10,22 @@ const probe = /* wgsl */ `
 fn probe(@builtin(global_invocation_id) id: vec3u) {
   initView();
   let bare = vec4f(0, 0, 0, -1);
+  if (id.x >= 6u) {
+    // Compare the distant strand with dry sand at the same point, out of
+    // texture range in x so the test sheet cannot cover it.
+    view.frame.z = select(2.0, 5.0, id.x == 7u);
+    view.sea.x = 30.0;
+    view.sea.y = array(3.14159265, 3.14159265, 0.0, 1.57079633, 1.57079633)[id.x - 6u];
+    view.lens.z = -12.0;
+    let p = vec2f(select(2.5, 0.25, id.x == 10u), 12.4);
+    let point = vec3f(p.x, bedHeight(p), p.y);
+    let ray = normalize(point - eye());
+    let distant = strand(ray, point, vec2f(0.002), bare);
+    view.lens.w = p.y - 4.0;
+    let dry = strand(ray, point, vec2f(0.002), bare);
+    values[4u + id.x] = vec4f(distant, distance(distant, dry));
+    return;
+  }
   if (id.x > 0u) {
     // A uniform sheet straddles x = 0. Keep the same view over both grains of sand.
     view.pose.z = 0.75;
@@ -60,7 +76,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const weather = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM });
-    const size = 10 * 16;
+    const size = 15 * 16;
     const output = device.createBuffer({
       size,
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
@@ -110,7 +126,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
           { binding: 5, resource: { buffer: weather } },
         ],
       }));
-      pass.dispatchWorkgroups(6);
+      pass.dispatchWorkgroups(11);
       pass.end();
       encoder.copyBufferToBuffer(output, 0, readback, 0, size);
       device.queue.submit([encoder.finish()]);
@@ -131,6 +147,11 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
   expected.forEach((value, index) => {
     assert.ok(Math.abs(calm[index] - value) < 0.002, `sample ${index} gave ${calm[index]}`);
   });
+  assert.equal(calm[43], 0, "offshore wind leaves distant sand dry at 2 s");
+  assert.equal(calm[47], 0, "offshore wind leaves distant sand dry at 5 s");
+  assert.ok(calm[51] > 0.01, "onshore waves cover the same sand at 2 s");
+  assert.equal(calm[55], 0, "crosswind waves stop short of x = 2.5 m");
+  assert.ok(calm[59] > 0.01, "shoreward modes still cover x = 0.25 m in a crosswind");
   assert.equal(calm[19], 0.375, "a low standing camera stays at its study height");
   assert.ok(Math.abs(crouched[19] - 0.535) < 0.0001, "the crouched lens clears the water by 3.5 cm");
   assert.equal(clear[19], 1, "a crouched lens already above the crest stays in place");
