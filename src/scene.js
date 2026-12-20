@@ -69,6 +69,8 @@ fn skyLight(ray: vec3f, pixel: f32) -> vec3f {
   let cirrus = detail(cloudUV, pixel / ((h + 0.07) * (h + 0.07)));
   sky += vec3f(0.09, 0.07, 0.05) * smoothstep(0.03, 0.6, cirrus)
        * smoothstep(0.0, 0.13, h) * exp(-3.2 * h);
+  let sunset = exp(-2.4 * angle);
+  sky += sunset * vec3f(0.21, -0.07, -0.14) * (1.0 + cirrus * 0.67);
   sky += gold * 0.25 * exp(-68.0 * angle);
   sky = mix(sky, vec3f(1.0, 1.0, 0.93), 1.0 - smoothstep(0.008 - pixel, 0.008 + pixel, angle));
   return sky;
@@ -173,6 +175,12 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     let foam = max(rim * 0.92, water * bubbles) * (1.0 - smoothstep(0.12, 1.2, blur));
     let white = mix(vec3f(0.69, 0.68, 0.65), vec3f(0.99, 0.86, 0.69), 0.47 + lace * 0.67);
     color = mix(color, white, foam);
+
+    // A broad reflection of the sunset surrounds the narrow specular streak.
+    // At grazing angles the longer path through haze scatters more blue away.
+    let glow = exp(-1.65 * azimuth * azimuth);
+    let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
+    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * max(water, foam));
   }
   let receiver = vec3f(p.x, max(0.0, bedHeight(p)), p.y);
   color *= rockLight(receiver, footprint);
@@ -210,7 +218,10 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     } else {
       color = skyLight(ray, pixel);
     }
-    color = headlands(ray, pixel, color);
+    let distant = smoothstep(21.0, 42.0, limit);
+    if (distant > 0.0) {
+      color = mix(color, headlands(ray, pixel, color), distant);
+    }
   }
   let dither = (hash(vec2i(pos.xy)) - 0.5) / 255.0;
   return vec4f(color + vec3f(dither), 1.0);
