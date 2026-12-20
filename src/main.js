@@ -39,9 +39,9 @@ const wind = Math.max(0, Math.min(30, numberParam("wind", 7)));
 const direction = ((numberParam("direction", 0) % 360) * Math.PI) / 180;
 const standingHeight = 1.65;
 const causticsCamera = {
-  x: -1.55,
+  x: -1.567,
   y: standingHeight,
-  z: 8.33555,
+  z: 8.3885,
   yaw: -Math.PI / 2,
   pitch: -1.25,
   scale: 1.5,
