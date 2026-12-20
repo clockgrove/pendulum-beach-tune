@@ -53,12 +53,18 @@ fn breakerWater(p: vec3f, lip: vec2f, apron: f32, width: f32) -> vec3f {
   return mix(mix(water, reflection, run), white, froth);
 }
 
+fn surfLight(p: vec3f, width: f32) -> vec3f {
+  let direct = sunlight(p.xz, p.y, width);
+  return mix(vec3f(0.71, 0.79, 0.88), vec3f(1.0), direct);
+}
+
 // Integrate the airborne plume along a short ballistic arc. Each sample
 // looks back to the lip where droplets left the moving wave.
-fn spindrift(ray: vec3f, x: f32, distance: f32, width: f32) -> f32 {
+fn spindrift(ray: vec3f, x: f32, distance: f32, width: f32) -> vec4f {
   let wind = view.sea.x * vec2f(cos(view.sea.y), sin(view.sea.y));
   let drift = 0.28 * wind - vec2f(3.2, 0.0);
   var density = 0.0;
+  var moment = 0.0;
   for (var i = 0; i < 6; i++) {
     let age = (f32(i) + 0.18) * 0.081;
     let range = (x + drift.x * age - eye().x) / ray.x;
@@ -73,9 +79,16 @@ fn spindrift(ray: vec3f, x: f32, distance: f32, width: f32) -> f32 {
     let grain = noise(uv * 88.0, width * 88.0);
     let delta = (y - rise * (0.94 + 0.71 * puff)) / (0.074 + 0.85 * age);
     let mist = exp(-delta * delta) * (1.0 - age * 1.8);
-    density += mist * max(0.0, 1.0 + puff * 1.0 + 2.35 * grain) * (1.0 - 0.82 * lip.y);
+    let visible = smoothstep(0.0, 0.18, min(range, distance - range));
+    let droplets = mist * max(0.0, 1.0 + puff + 2.35 * grain) * max(0.0, 1.0 - 0.82 * lip.y) * visible;
+    density += droplets;
+    moment += droplets * range;
   }
-  return 1.0 - exp(-0.7 * density);
+  // Sample the cloud shadow once at the centre of the visible spray.
+  if (density <= 0.0) { return vec4f(0.0); }
+  let p = eye() + (moment / density) * ray;
+  let mist = vec3f(0.704, 0.852, 0.946) * surfLight(p, width);
+  return vec4f(dusk(mist, vec3f(0.06, 0.11, 0.16)), 1.0 - exp(-0.7 * density));
 }
 
 fn windSurf(ray: vec3f, pixel: f32, distance: f32, color: vec3f) -> vec3f {
@@ -95,11 +108,13 @@ fn windSurf(ray: vec3f, pixel: f32, distance: f32, color: vec3f) -> vec3f {
     let range = (x - eye().x) / ray.x;
     if (energy <= 0.0 || range < 0.0 || range > 96.0) { continue; }
     let width = pixel * range;
-    if (eye().y + ray.y * range > 5.0 || range > limit + 12.0 / -ray.x) { continue; }
-    let lip = breakerLip(x, eye().z + ray.z * range, width);
-    let top = eye().y + ray.y * range - lip.x;
-    let weight = energy * smoothstep(0.05, 0.32, -ray.x);
+    let crest = eye() + range * ray;
+    if (crest.y > 5.5 || range > limit + 12.0 / -ray.x) { continue; }
+    let lip = breakerLip(x, crest.z, width);
+    let top = crest.y - lip.x;
     if (top > 2.5) { continue; }
+    let weight = energy * smoothstep(0.05, 0.32, -ray.x)
+               * smoothstep(0.0, 0.5, range) * (1.0 - smoothstep(80.0, 96.0, range));
     let base = eye().x + ray.x * limit - x;
     let apron = max(0.0, base - 0.6 * lip.x);
     if (top < width && apron < 10.0) {
@@ -107,15 +122,16 @@ fn windSurf(ray: vec3f, pixel: f32, distance: f32, color: vec3f) -> vec3f {
       let hit = (x + 0.6 * (lip.x - eye().y) - eye().x) / min(slope, -0.001);
       let p = eye() + min(limit, hit) * ray;
       if (hit > 0.0 && (hit <= limit || limit == sea)) {
-        let water = breakerWater(p, lip, apron, pixel * min(hit, limit));
+        let footprint = pixel * min(hit, limit);
+        let water = breakerWater(p, lip, apron, footprint) * surfLight(p, footprint);
         let mask = (1.0 - smoothstep(-width, width, top)) * (1.0 - smoothstep(5.5, 10.0, apron));
         result = mix(result, dusk(water, vec3f(0.014, 0.035, 0.071)), weight * mask);
       }
     }
     if (top > -0.1 && top < 2.5) {
       let spray = spindrift(ray, x, limit, width);
-      let mist = dusk(vec3f(0.704, 0.852, 0.946), vec3f(0.06, 0.11, 0.16));
-      result = mix(result, mist, weight * spray * smoothstep(-0.1, 0.0, top));
+      let fade = smoothstep(-0.1, 0.0, top) * (1.0 - smoothstep(1.8, 2.5, top));
+      result = mix(result, spray.rgb, weight * spray.a * fade);
     }
   }
   return mix(color, result, strength);
