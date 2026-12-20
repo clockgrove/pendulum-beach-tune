@@ -1,3 +1,4 @@
+import { bedHeight } from "../src/terrain.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { detailCamera, shingle } from "../src/debris.js";
@@ -18,7 +19,7 @@ test("the study looks down on the ribbed shell with a white valve behind and to 
   assert.equal(shell.kind, "cockle");
   assert.equal(white.kind, "valve");
   assert.equal(stone.kind, "stone");
-  const bedZ = z - (y - x * 0.055) / Math.tan(pitch);
+  const bedZ = z - (y - bedHeight(x, z)) / Math.tan(pitch);
   assert.ok(
     Math.hypot(x - shell.center[0], bedZ - shell.center[2]) < shell.radii[0],
   );
