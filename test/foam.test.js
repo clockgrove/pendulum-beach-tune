@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSwash } from "../src/swash.js";
+import { edge } from "./swash-edge.js";
 
 function cell({ x, z, spacing, width }, px, pz) {
   return Math.round((px - x) / spacing) + width * Math.round((pz - z) / spacing);
@@ -43,18 +44,13 @@ test("foam thins and stretches as the sheet carries it up the beach and back", (
 test("backwash exposes a fading line fixed at the furthest 5 mm contour", () => {
   const { frame } = createSwash();
   const field = frame(2);
-  const { x, width, spacing, data, history } = field;
-  const start = cell(field, x, 0);
+  const { x, data, history } = field;
   const line = 4 * cell(field, 3.6, 0);
   assert.equal(history[line + 3], 0);
   let peak = x;
   for (let tick = 121; tick <= 300; tick++) {
     frame(tick / 60);
-    let col = width - 1;
-    while (data[4 * (start + col)] < 0.005) col--;
-    const i = 4 * (start + col);
-    const fraction = (data[i] - 0.005) / (data[i] - data[i + 4]);
-    peak = Math.max(peak, x + spacing * (col + fraction));
+    peak = Math.max(peak, edge(field, 0, true));
   }
   const reach = history[line + 2];
   const strength = history[line + 3];
