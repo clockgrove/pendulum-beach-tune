@@ -694,7 +694,11 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
   let ground = sand(p, footprint, ripples) + vec3f(0.165, 0.148, 0.075) * (dry - ripples)
              + vec3f(0.124, 0.10, 0.082) * dunes * dry;
-  let scatter = debris(p, ray, footprint, ground, direct);
+  // The shingle is anchored to the sloping bed. Project back to that plane
+  // before testing the shells, or they slide with the rising sheet.
+  let aboveBed = max(0.0, point.y - bedHeight(p));
+  let toBed = aboveBed / max(0.23, bedHeight(ray.xz) - ray.y);
+  let scatter = debris(p + ray.xz * toBed, ray, footprint, ground, direct);
   let bed = select(scatter.color, rock.rgb, rock.w >= 0.0);
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
@@ -832,11 +836,16 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let aeration = max(trail, max(breaker, runoff));
     let bubbles = smoothstep(0.40, 0.53, lace + 0.67 * aeration);
     let coverage = max(rim, bubbles * smoothstep(0.10, 0.32, aeration));
-    let foam = activeSurf * coverage * (1.0 - smoothstep(0.3, 1.5, footprint));
+    // The flow grid resolves the beach slope but not individual pebbles.
+    // A thin wet coating reflects the sky without carrying the foamy lip.
+    let clearance = depth - scatter.height;
+    let bubblesAbove = mix(1.0, smoothstep(0.0, 0.025, clearance), scatter.coverage);
+    let foam = activeSurf * coverage * bubblesAbove * (1.0 - smoothstep(0.3, 1.5, footprint));
     let white = mix(vec3f(0.826, 0.844, 0.91), vec3f(0.84, 0.86, 0.92) + 0.11 * dot(normal, sun), direct);
     let frosted = white + 0.074 * fine + 0.13 * pores + 0.05 * cells;
     surface = mix(surface, frosted * light, foam);
-    color = mix(color, surface, water);
+    let exposed = scatter.coverage * smoothstep(0.0, 0.004 + blur, -clearance);
+    color = mix(color, surface, water * (1.0 - exposed));
 
     // A broad reflection of the sunset surrounds the narrow specular streak.
     // At grazing angles the longer path through haze scatters more blue away.
@@ -955,7 +964,11 @@ fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let fallback = select(limit, toBed, limit < 22.0);
   let distance = select(fallback, water, water >= 0.0);
   let point = eye + distance * ray;
-  if (hit.w < 0.0 || hit.w >= distance) {
+  // Interpolation of the 20 cm flow cells rounds off the fracture planes.
+  // At contact keep the wet stone finish, then build up the full wash
+  // over one cell of separation along the camera ray.
+  let wash = select(1.0, smoothstep(0.0, cellSize, hit.w - distance), hit.w >= 0.0);
+  if (wash > 0.0) {
     if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
       let width = pixel * distance / max(0.08, abs(ray.y));
       let area = select(span, mix(vec2f(width), span, coastBlend(point.z)), water >= 0.0);
@@ -968,11 +981,13 @@ fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     if (distant > 0.0) {
       color = mix(color, headlands(ray, pixel, color), distant);
     }
-  } else {
+  }
+  if (wash < 1.0) {
     let rock = eye + ray * hit.w;
     let direct = sunlight(rock.xz, rock.y, pixel * hit.w);
     let shade = hit.g * vec3f(0.66, 0.75, 0.8);
-    color = dusk(mix(shade, hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
+    let stone = dusk(mix(shade, hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
+    color = mix(stone, color, wash);
   }
   return dithered(pos.xy, color);
 }
