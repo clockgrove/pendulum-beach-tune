@@ -87,7 +87,7 @@ test(
         });
         const size = rows * 512 * 4;
         const view = device.createBuffer({
-          size: 48,
+          size: 64,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
         device.queue.writeBuffer(

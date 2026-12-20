@@ -407,7 +407,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     color = hit.rgb;
     if (hit.w < 0.0) {
       if (down > 0.0 || ray.y < 0.0) {
-        let offshore = smoothstep(2.0, 6.0, -p.x);
+        let offshore = smoothstep(8.0, 16.0, -p.x);
         if (offshore < 1.0) { color = strand(ray, p, span, pixel); }
         if (offshore > 0.0) {
           color = mix(color, seaSurface(ray, toSea, pixel), offshore);
