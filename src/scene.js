@@ -119,10 +119,10 @@ fn sunlight(p: vec2f, height: f32, width: f32) -> f32 {
 // Look through the cloud deck from either side. The sunward density gradient
 // catches small bright edges on a cooler, self-shadowed base.
 fn cloudLayer(ray: vec3f, pixel: f32, background: vec3f) -> vec3f {
-  return cloudLayerAt(eye(), ray, pixel, background);
+  return cloudLayerAt(eye(), ray, pixel, background, false);
 }
 
-fn cloudLayerAt(origin: vec3f, ray: vec3f, pixel: f32, background: vec3f) -> vec3f {
+fn cloudLayerAt(origin: vec3f, ray: vec3f, pixel: f32, background: vec3f, film: bool) -> vec3f {
   let rise = cloudHeight - origin.y;
   if (view.weather.y == 0.0 || rise * ray.y <= 0.0) { return background; }
   let h = max(abs(ray.y), 0.015);
@@ -151,10 +151,11 @@ fn cloudLayerAt(origin: vec3f, ray: vec3f, pixel: f32, background: vec3f) -> vec
   let shade = vec3f(0.255, 0.29, 0.37) + 0.14 * relief + vec3f(0.39, 0.18, 0.05) * glow;
   let bright = vec3f(1.0, 0.72, 0.48) * (0.36 + 1.15 * glow);
   var cloud = shade + bright * (0.25 * (1.0 - thick) + 0.62 * rim);
-  // With the sun behind the viewer the visible faces catch the low light.
-  let front = smoothstep(0.48, 0.93, -dot(ray, sun)) * smoothstep(0.0, 0.06, sun.y);
-  let sunlit = vec3f(1.0, 0.95, 0.8) + 0.16 * relief - 0.08 * thick;
-  cloud = mix(cloud, sunlit, front);
+  if (film) {
+    let front = smoothstep(0.48, 0.93, -dot(ray, sun)) * smoothstep(0.0, 0.06, sun.y);
+    let sunlit = vec3f(1.0, 0.95, 0.8) + 0.16 * relief - 0.08 * thick;
+    cloud = mix(cloud, sunlit, front);
+  }
   let alpha = smoothstep(0.025, 0.16, mass) * fade;
   if (rise < 0.0) {
     // Continue through the deck under broken edges to catch the shaded sides.
@@ -555,6 +556,8 @@ const cellSize = 0.2;
 struct Sheet {
   flow: vec4f, // depth, velocity xz, breaking
   elevation: f32,
+  bedUV: vec2f,
+  local: f32,
 }
 
 fn sampleSheet(p: vec2f, origin: vec2f) -> Sheet {
@@ -569,7 +572,7 @@ fn sampleSheet(p: vec2f, origin: vec2f) -> Sheet {
   let flow = mix(still, textureSampleLevel(swash, swashSampler, uv, 0), local);
   let bedUV = centre / vec2f(textureDimensions(swashBed));
   let base = mix(bed, textureSampleLevel(swashBed, swashSampler, bedUV, 0).r, local);
-  return Sheet(flow, base + flow.x);
+  return Sheet(flow, base + flow.x, bedUV, local);
 }
 
 fn sheetAt(p: vec2f) -> Sheet {
@@ -646,22 +649,15 @@ fn pixelSize() -> f32 {
 
 // The film lies below the elevation plane in the atlas. Sample it only
 // at the final hit, keeping it out of the crest search and normal stencil.
-fn sandWetness(p: vec2f) -> f32 {
-  let size = vec2f(textureDimensions(swash));
-  let atlas = vec2f(textureDimensions(swashBed));
-  if (atlas.y == size.y) { return 0.0; }
-  let cell = (p - view.lens.zw) / cellSize;
-  let margin = min(cell, size - 1.0 - cell);
-  let local = smoothstep(0.0, 10.0, min(margin.x, margin.y));
-  let centre = clamp(cell, vec2f(0), size - 1.0) + 0.5;
-  let uv = (centre + vec2f(0, size.y)) / atlas;
-  return local * textureSampleLevel(swashBed, swashSampler, uv, 0).r;
+fn sandWetness(sheet: Sheet) -> f32 {
+  if (textureDimensions(swashBed).y == textureDimensions(swash).y) { return 0.0; }
+  let uv = sheet.bedUV + vec2f(0, 0.5);
+  return sheet.local * textureSampleLevel(swashBed, swashSampler, uv, 0).r;
 }
 
-fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f32, wet: f32) -> vec3f {
+fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f32, gloss: f32, saturation: f32) -> vec3f {
   // Pore water darkens the grains longer than the continuous mirror survives.
-  let dark = base * mix(vec3f(1), vec3f(0.53, 0.55, 0.61), smoothstep(0.0, 0.49, wet));
-  let gloss = smoothstep(0.16, 0.57, wet);
+  let dark = base * mix(vec3f(1), vec3f(0.53, 0.55, 0.61), saturation);
   if (gloss == 0.0) { return dark; }
 
   // Fine corrugations in the draining film stretch across the slope.
@@ -674,7 +670,7 @@ fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f
   let blur = pixelSize() + 0.0015 + 0.019 * (1.0 - gloss);
   // Unresolved facets scatter some of the pale horizon into the blue sky.
   let haze = atmosphere(vec3f(bounce.x, 0.12, bounce.z));
-  let sky = cloudLayerAt(point, bounce, blur, mix(skyLight(bounce, blur), haze, 0.16));
+  let sky = cloudLayerAt(point, bounce, blur, mix(skyLight(bounce, blur), haze, 0.16), true);
   let glint = exp(-1900.0 * dot(bounce - sun, bounce - sun));
   let tone = select(vec3f(1.27, 1.04, 0.96), vec3f(1), view.weather.y == 2.0);
   let reflection = sky * tone + 2.0 * gold * direct * glint;
@@ -689,14 +685,17 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let direct = sunlight(p, point.y, footprint);
   let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
   let grain = detail(p * 6.6, 6.6 * footprint);
-  let bank = p.x + 0.34 * grain - 1.04 * coast;
-  let dry = smoothstep(1.0, 3.7, bank);
-  // The wash planes off the windward faces below the line of dune sand.
-  let dunesStart = smoothstep(3.7, 5.5, bank);
+  let sheet = sheetAt(p);
+  let wet = sandWetness(sheet);
+  let dry = smoothstep(1.0, 3.7, p.x + 0.34 * grain - 1.04 * coast);
+  // The film smooths the wind ripples without changing the underlying pigment.
+  let saturation = smoothstep(0.0, 0.49, wet);
+  let ripples = dry * (1.0 - saturation);
   let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
-  let ground = sand(p, footprint, dunesStart) + vec3f(0.165, 0.148, 0.075) * (dry - dunesStart)
+  let ground = sand(p, footprint, ripples) + vec3f(0.165, 0.148, 0.075) * (dry - ripples)
              + vec3f(0.124, 0.10, 0.082) * dunes * dry;
-  let bed = select(debris(p, ray, footprint, ground, direct), rock.rgb, rock.w >= 0.0);
+  let scatter = debris(p, ray, footprint, ground, direct);
+  let bed = select(scatter.color, rock.rgb, rock.w >= 0.0);
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
   let reflected = mix(diffuse, atmosphere(mirror), direct);
@@ -714,21 +713,20 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let cloudy = mix(sandGrey, grains, damp * smoothstep(0.16, 0.65, -ray.y));
   let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92) * fill, cloudy, view.weather.y == 2.0);
   let sandLight = mix(ambient, bed, direct);
-  let wet = sandWetness(p);
   // Rock shadows cut the direct sun. The film still sees the sky.
   let light = rockLight(point, footprint, direct);
   // Broken clouds reflect sunlight into the shaded side of the beach.
   let bounce = select(vec3f(0), vec3f(0.18, 0.21, 0.25), view.weather.y == 1.0);
-  let skylight = (1.0 - light) * direct * (1.0 - dunesStart) * bounce;
-  let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, wet);
+  let skylight = (1.0 - light) * direct * saturation * bounce;
+  let gloss = smoothstep(0.16, 0.57, wet);
+  let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, gloss, saturation);
   // Raised debris keeps its own finish above the film.
-  let relief = select(smoothstep(0.0, 0.18, distance(ground, bed)), 1.0, rock.w >= 0.0);
+  let relief = select(scatter.coverage, 1.0, rock.w >= 0.0);
   let polish = (1.0 - dry) * (0.13 + 0.69 * glancing);
   var color = mix(film, mix(sandLight, reflected, polish) * light, relief);
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
   color += direct * light * gold * relief * polish * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
 
-  let sheet = sheetAt(p);
   let incident = incidentFraction();
   let activeSurf = smoothstep(0.0, 0.1, incident);
   let continuation = activeSurf * coastBlend(p.y);

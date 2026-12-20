@@ -6,17 +6,23 @@ import { sceneShader } from "../src/scene.js";
 // Hold the exposed patch and footprint fixed. Only the viewing angle changes
 // between looking straight down, toward clear sky and toward the low sun.
 const probe = /* wgsl */ `
-@group(0) @binding(1) var<storage, read_write> colours: array<vec4f, 3>;
+@group(0) @binding(1) var<storage, read_write> colours: array<vec4f, 5>;
 
-@compute @workgroup_size(3)
+@compute @workgroup_size(5)
 fn probe(@builtin(local_invocation_index) i: u32) {
   initView();
-  let p = vec2f(3.4, -0.2);
+  // Look down at the same pebble shadow with and without the wash.
+  // Slide the grid past the patch for a dry control at the same time.
+  if (i == 4u) { view.lens.z = 10.0; }
+  let p = select(vec2f(3.4, -0.2), vec2f(3.435, -1.24), i >= 3u);
   let point = vec3f(p.x, bedHeight(p), p.y);
   let rays = array(vec3f(0, -1, 0), normalize(vec3f(0, -0.2, -1)),
                    reflect(sun, normalize(vec3f(-0.055, 1, 0))));
-  let colour = strand(rays[i], point, vec2f(0.002), vec4f(0, 0, 0, -1));
-  colours[i] = vec4f(colour, sandWetness(p));
+  let ray = rays[select(i, 0u, i >= 3u)];
+  let colour = strand(ray, point, vec2f(0.002), vec4f(0, 0, 0, -1));
+  let sheet = sheetAt(p);
+  colours[i] = vec4f(colour, sandWetness(sheet));
+  if (i >= 3u) { colours[i].b = sheet.flow.x; }
 }
 `;
 
@@ -40,7 +46,7 @@ test("backwash leaves dark grains and a sky and sun reflection that drains away"
         layout: "auto",
         compute: { module: device.createShaderModule({ code }), entryPoint: "probe" },
       });
-      const size = 3 * 16;
+      const size = 5 * 16;
       const output = device.createBuffer({
         size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
       });
@@ -74,6 +80,11 @@ test("backwash leaves dark grains and a sky and sun reflection that drains away"
 
   const fresh = await sample(7);
   const dry = await sample(11.5);
+  const [shadow, , depth, wet, control, , , controlWet] = fresh.slice(12);
+  assert.ok(depth < 0.004 && wet > 0.8, "the shadowed patch is exposed and wet");
+  assert.equal(controlWet, 0);
+  assert.ok(shadow < control * 0.8, "the film darkens sand in a pebble's shadow");
+
   assert.ok(fresh[3] > 0 && fresh[3] < 1);
   assert.equal(dry[3], 0);
   assert.ok(fresh[0] < dry[0] * 0.8, "darkened grains from above");
