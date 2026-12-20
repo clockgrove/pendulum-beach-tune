@@ -465,7 +465,8 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, direct: f32) -> vec3f {
   let wet = (1.0 - dry) * (0.13 + 0.69 * glancing);
   let grit = noise(p * 17.0, min(span.x, span.y) * 13.0);
   let sandGrey = vec3f(0.438, 0.385, 0.365) + (bed.g - 0.43) * 0.78 + grit * 0.18;
-  let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92), sandGrey, view.weather.y == 2.0);
+  let fill = select(1.0, 0.5, view.weather.y == 1.0);
+  let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92) * fill, sandGrey, view.weather.y == 2.0);
   let sandLight = mix(ambient, bed, direct);
   var color = mix(sandLight, reflected, wet);
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
