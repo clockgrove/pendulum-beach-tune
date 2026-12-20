@@ -884,16 +884,14 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let warp = vec2f(eddy, froth) * 0.013;
     let cells = cellWalls((material + warp) * 31.0, footprint * 31.0, 0.0);
     let fine = detail((material + warp) * 68.0, footprint * 68.0);
-    // The thin tongue carries its eddies with it. In deeper wash they
-    // turn over with the local flow while the bubble walls still advect.
-    let turnover = smoothstep(0.04, cellSize, depth);
-    let patches = mix(0.61 * eddy + 0.62 * cells, 0.72 * froth + 0.52 * cells, turnover);
-    let lace = patches + fine * 0.58 + pores * 0.18;
+    let lace = eddy * 0.61 + fine * 0.58 + cells * 0.62 + pores * 0.18;
     let bridge = smoothstep(0.0, 0.065, edge + 0.14 * lace);
     let trail = bridge * (1.0 - smoothstep(0.06, reach, edge));
-    // As the sheet loses air, the thin centres pop before the walls.
-    let air = mix(smoothstep(0.008, 0.17, breaker), 1.0, continuation);
-    let aeration = max(trail * (0.41 + 0.59 * air), max(breaker, runoff));
+    // In a thin sheet almost all entrained air reaches the surface.
+    // In deeper water only a fraction forms a continuous layer of bubbles.
+    let surfaceAir = mix(breaker, breaker * min(1.0, breaker), smoothstep(0.04, cellSize, depth));
+    let air = mix(smoothstep(0.008, 0.17, surfaceAir), 1.0, continuation);
+    let aeration = max(trail * (0.41 + 0.59 * air), max(surfaceAir, runoff));
     let bubbles = smoothstep(0.40, 0.53, lace + 0.67 * aeration);
     let remaining = max(runoff, mix(smoothstep(0.009, 0.048, breaker), 1.0, continuation));
     let coverage = remaining * max(rim, bubbles * smoothstep(0.20, 0.34, aeration));
