@@ -631,11 +631,15 @@ fn litSky(ray: vec3f, pixel: f32) -> vec3f {
   return dusk(color, vec3f(0.024, 0.055, 0.108) + afterglow);
 }
 
-@fragment
-fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+fn initView() {
   view = View(uniforms.frame, uniforms.pose, vec4f(eyeX, lensScale, 0.0, 0.0),
               uniforms.sea, uniforms.weather);
   sun = lightDirection();
+}
+
+@fragment
+fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  initView();
   let size = view.frame.xy;
   let pixel = max(view.lens.y / size.y, 0.73 / size.x);
   let uv = (pos.xy - 0.5 * size) * vec2f(pixel, -pixel);

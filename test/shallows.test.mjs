@@ -10,30 +10,33 @@ const probe = /* wgsl */ `
 
 @compute @workgroup_size(64)
 fn probe(@builtin(global_invocation_id) id: vec3u) {
+  initView();
   let row = id.y;
   let z = f32(id.x) * 0.005;
   let pixel = 0.001;
+  // Clear skies give every sample the same direct sun before rock shadows.
+  let direct = sunlight(eye().xz, 0.0, pixel);
   if (view.lens.x > 0.0) {
     if (id.x != 0u || row != 0u) { return; }
     // Directly overhead, the film adds reflection without displacing the pebble.
     let p = vec2f(view.lens.x, view.pose.w);
     let ray = vec3f(0, -1, 0);
     let ground = sand(p, pixel, 0.0);
-    let bed = debris(p, ray, pixel, ground);
-    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel);
+    let bed = debris(p, ray, pixel, ground, direct);
+    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel, direct);
     let sky = waterReflection(ray, shallowNormal(p, pixel), pixel);
     let exposed = mix(bed, atmosphere(-ray), 0.13) * light;
     let covered = mix(bed, sky.rgb, sky.a) * light;
-    let color = strand(ray, p, vec2f(pixel), pixel);
+    let color = strand(ray, p, vec2f(pixel), pixel, direct);
     samples[0][0] = vec4f(distance(ground, bed), distance(exposed, covered),
                           distance(color, exposed), distance(color, covered));
     return;
   }
   if (row >= 5u) {
     let p = vec2f(-1.55, select(8.0, 2.0, row == 6u) + z);
-    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel);
-    let color = submergedSand(vec3f(p, -bedHeight(p)), pixel);
-    samples[row][id.x] = vec4f(color.rg, light, caustics(p, pixel, light));
+    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel, direct);
+    let color = submergedSand(vec3f(p, -bedHeight(p)), pixel, direct);
+    samples[row][id.x] = vec4f(color.rg, light, caustics(p, pixel, light * direct));
     return;
   }
 
@@ -44,7 +47,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   if (row == 0u) {
     let direction = refract(ray, normal, 1.0 / 1.333);
     let path = -bedHeight(p) / (bedHeight(direction.xz) - direction.y);
-    expected = submergedSand(vec3f(p + path * direction.xz, path), pixel * (1.0 + path));
+    expected = submergedSand(vec3f(p + path * direction.xz, path), pixel * (1.0 + path), direct);
   } else if (row == 3u) {
     let tangent = normalize(vec3f(normal.z, 0, -normal.x));
     ray = normalize(select(tangent, -tangent, dot(tangent, sun) > 0.0) - 0.02 * normal);
@@ -56,7 +59,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
       return;
     }
   }
-  let color = strand(ray, p, vec2f(pixel), pixel);
+  let color = strand(ray, p, vec2f(pixel), pixel, direct);
   samples[row][id.x] = vec4f(color, distance(color, expected));
 }
 `;
@@ -70,10 +73,7 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
   const [first, next, before, during] = await page.evaluate(async (code) => {
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
-    const pipeline = await device.createComputePipelineAsync({
-      layout: "auto",
-      compute: { module: device.createShaderModule({ code }), entryPoint: "probe" },
-    });
+    const module = device.createShaderModule({ code });
     const size = 7 * 64 * 4 * Float32Array.BYTES_PER_ELEMENT;
     const view = device.createBuffer({
       size: 64,
@@ -87,18 +87,30 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       size,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
-    const group = device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: view } },
-        { binding: 1, resource: { buffer: output } },
-      ],
-    });
-    async function sample(time, seed = "1", x = -1.55, z = 8) {
+    async function camera(eyeX, z, seed) {
+      const pipeline = await device.createComputePipelineAsync({
+        layout: "auto",
+        compute: { module, entryPoint: "probe", constants: { eyeX, lensScale: 1.5 } },
+      });
+      const group = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: view } },
+          { binding: 1, resource: { buffer: output } },
+        ],
+      });
+      return { pipeline, group, z, seed };
+    }
+    async function sample({ pipeline, group, z, seed }, time) {
       device.queue.writeBuffer(
         view,
         0,
-        new Float32Array([1920, 1080, time, seed.codePointAt(0), 0, 0, 0.24, z, x, 1.5]),
+        new Float32Array([
+          1920, 1080, time, seed.codePointAt(0),
+          0, 0, 0.24, z,
+          0, 0, 0, 0, // calm shore
+          0, 0, 0, 0, // clear golden hour
+        ]),
       );
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginComputePass();
@@ -119,8 +131,10 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       readback.unmap();
       return rows;
     }
-    const pebble = async (time) => (await sample(time, "0", 0.495, 6.99))[0][0];
-    return [await sample(12), await sample(12.5), await pebble(9), await pebble(12)];
+    const reef = await camera(-1.55, 8, "1");
+    const wash = await camera(0.495, 6.99, "0");
+    const pebble = async (time) => (await sample(wash, time))[0][0];
+    return [await sample(reef, 12), await sample(reef, 12.5), await pebble(9), await pebble(12)];
   }, sceneShader + probe);
 
   assert.ok(before[0] > 0.4, "the pebble stands out from the bare sand");
