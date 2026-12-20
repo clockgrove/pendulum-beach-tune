@@ -189,7 +189,7 @@ fn skyLight(ray: vec3f, pixel: f32) -> vec3f {
   let cirrus = detail(cloudUV, pixel / ((h + 0.07) * (h + 0.07)));
   sky += vec3f(0.09, 0.07, 0.05) * smoothstep(0.03, 0.6, cirrus)
        * smoothstep(0.0, 0.13, h) * exp(-3.2 * h);
-  let sunset = exp(-2.4 * angle);
+  let sunset = smoothstep(0.03, 0.15, angle) * exp(-2.4 * angle);
   sky += sunset * vec3f(0.21, -0.07, -0.14) * (1.0 + cirrus * 0.67);
   sky += vec3f(0.145, 0.108, 0.115) * exp(-13.0 * angle);
   let radius = select(0.008, 0.014, view.sea.z == 5.0);
@@ -457,7 +457,7 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, direct: f32) -> vec3f {
   let riffles = detail(p * scales - vec2f(0.34 * t, 0.09 * t), span.x * 0.48 + span.y * 0.73);
   let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
   let ground = sand(p, footprint, dry) + vec3f(0.124, 0.10, 0.082) * dunes * dry;
-  let bed = debris(p, ray, footprint, ground);
+  let bed = debris(p, ray, footprint, ground, direct);
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
   let reflected = mix(diffuse, atmosphere(mirror), direct);
@@ -508,8 +508,7 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, direct: f32) -> vec3f {
     color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), direct * glow * max(water, foam));
   }
   let receiver = vec3f(p.x, max(0.0, bedHeight(p)), p.y);
-  let shadow = rockLight(receiver, footprint);
-  color *= select(shadow, mix(shadow, 1.0, 0.5), view.weather.y == 2.0);
+  color *= rockLight(receiver, footprint, direct);
   // Carry the offshore haze across the breaking waves under scattered clouds.
   let hazeRate = select(0.0022, mix(0.0022, 0.018, deep), view.weather.y == 1.0);
   let mist = 1.0 - exp(-hazeRate * length(p - eye().xz));

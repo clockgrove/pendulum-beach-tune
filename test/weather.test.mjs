@@ -42,7 +42,11 @@ async function frame(page) {
   const region = await sampleFrame(page);
   // The default view looks along the shore. Stay clear of the horizon and swash.
   const core = region(0, 45, width, 70).light;
+  // Sample the long shadow of the foreground rock and the open sand just above it.
+  const band = region(282, 128, 302, 134).brightness;
+  const openSand = region(282, 112, 302, 118).brightness;
   return {
+    rockShadow: 1 - band / openSand,
     sunRow: Math.floor(core.indexOf(Math.max(...core)) / width),
     sky: region(0, 0, width, 44),
     sea: region(0, 80, 65, 97),
@@ -90,6 +94,12 @@ test("Wind moves cloud shadows", { timeout: 60_000 }, async (t) => {
   await sun.press("End");
   await clouds.selectOption("overcast");
   const grey = await frame(page);
+  assert.ok(golden.rockShadow > 0.25, "the rock casts a long shadow in sunlight");
+  assert.ok(
+    Math.abs(grey.rockShadow) < 0.1,
+    "overcast light flattens the rock shadow",
+  );
+  assert.ok(Math.abs(dusk.rockShadow) < 0.1, "the rock shadow fades at dusk");
   for (const area of ["sea", "sand"]) {
     assert.ok(
       grey[area].chroma < golden[area].chroma / 2,
