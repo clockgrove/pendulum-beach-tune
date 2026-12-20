@@ -1,29 +1,17 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { chromium } from "playwright";
 import sharp from "sharp";
+import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
 
 const width = 384;
 const height = 216;
 
 async function openSea(t) {
-  const browser = await chromium.launch({
-    args: [
-      "--enable-unsafe-webgpu",
-      "--use-angle=swiftshader",
-      "--enable-unsafe-swiftshader",
-      "--enable-features=Vulkan",
-      "--use-vulkan=swiftshader",
-      "--disable-vulkan-surface",
-    ],
-  });
-  t.after(() => browser.close());
-  const page = await browser.newPage({
+  const page = await openWebGPUPage(t, {
     baseURL: "http://127.0.0.1",
     viewport: { width, height },
   });
-  page.setDefaultTimeout(15_000);
   await page.route("**/*", (route) => {
     const { pathname } = new URL(route.request().url());
     const files = [
@@ -38,12 +26,6 @@ async function openSea(t) {
       path: fileURLToPath(new URL(".." + pathname, import.meta.url)),
     });
   });
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  t.after(() => assert.deepEqual(errors, []));
   return async (view, wind, options = {}) => {
     const query = new URLSearchParams({ view, wind, t: 12, seed: 1, ...options });
     await page.goto("/index.html?" + query);
