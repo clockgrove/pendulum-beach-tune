@@ -126,7 +126,7 @@ fn wrack(uv: vec2f, grit: f32, grain: f32) -> vec3f {
   let dome = 1.0 - smoothstep(0.12, 0.95, best);
   let fold = 0.5 + 0.5 * cos(blade.x * 7.4 + hue * 5.0);
   let gloss = length(blade + vec2f(0.28, -0.2) + vec2f(grain * 0.29));
-  return vec3f(0.032,0.036,0.026) + vec3f(0.33,0.354,0.15) * dome
+  return vec3f(0.026,0.029,0.023) + vec3f(0.264,0.28,0.133) * dome
        * (0.33 + 0.39*hue + 0.41*fold + grit*0.44 + grain*0.45)
        + vec3f(0.64,0.85,0.89) * (exp(-53.0*gloss*gloss) + 0.12*fold*dome);
 }
@@ -174,7 +174,7 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let f = pixel / max(0.15, -dot(ray,N));
   let height = clamp(0.25,b.center.y + 0.21*b.radii.y,b.center.y + 0.8*b.radii.y);
   let wrap = (local.z + 0.83)*b.radii.z * smoothstep(0.02,0.22,height);
-  let uv = vec2f(local.x*b.radii.x, point.y - height + wrap*0.61);
+  let uv = vec2f((local.x - 0.24*b.axis.y)*b.radii.x, point.y - height + wrap*0.61);
   let p = point.xy + point.z*vec2f(0.43,0.77);
   let fault = detail(p * 7.0, f*7.0);
   let layers = detail(vec2f(p.x, p.y - p.x*0.22 + 0.05*fault)*vec2f(11,68), f*68.0);
@@ -194,15 +194,18 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let tide = smoothstep(-0.08,-0.01,point.y-height) * (1.0-smoothstep(0.385,0.505,wetLine));
   if (tide > 0.0) {
     let colonyDistance = length(uv + vec2f(0.026,0.025)) + 0.012*grit;
-    let cover = smoothstep(0.052,0.069,colonyDistance) * smoothstep(-0.27,0.13,0.13+fault+layers*0.4);
-    let weed = cover * (1.0-smoothstep(0.12,0.52,length(uv)+fault*0.3+layers*0.14));
     let visibility = 1.0-smoothstep(0.001,0.005,f);
+    let flecks = detail(uv*63.0,f*63.0) + 0.52*grit;
+    let margin = colonyDistance + (1.0-visibility)*(0.012 + flecks*0.055);
+    let cover = smoothstep(0.052,0.069,margin) * smoothstep(-0.27,0.13,0.13+fault+layers*0.4);
+    let weed = cover * (1.0-smoothstep(0.12,0.52,length(uv)+fault*0.3+layers*0.14));
     var living = vec3f(0.20,0.22,0.12) * (1.0+relief);
     if (visibility > 0.0) {
       living = mix(living,wrack(uv,grit,grain),visibility);
     }
     if (colonyDistance < 0.08) {
-      let shells = mix(color,vec3f(0.57,0.51,0.43)*(1.0+relief),1.0-smoothstep(0.028,0.055,colonyDistance));
+      let density = (1.0-smoothstep(0.017,0.062,margin)) * (1.0-smoothstep(0.058,0.08,colonyDistance));
+      let shells = mix(color,vec3f(0.49,0.44,0.36)*(1.0+relief-0.92*flecks),density);
       color = mix(color,mix(shells,acorn(uv,color,grain,grit),visibility),tide*(0.29+0.71*damp));
     }
     color = mix(color,living*(0.44+0.56*damp),weed*tide);
