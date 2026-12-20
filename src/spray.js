@@ -144,7 +144,7 @@ fn windSurf(ray: vec3f, pixel: f32, distance: f32, color: vec3f) -> vec3f {
       if (hit > 0.0 && (hit <= limit || limit == sea)) {
         // Extend each projection across the toe. Clipping either texture at
         // the nearer hit would turn the streaks abruptly at the waterline.
-        let spread = 1.25 + 1.45 * clamp(lip.y, 0.0, 1.0);
+        let spread = min(2.5 * lip.x, 5.5);
         let runout = smoothstep(-spread, spread, apron);
         var water = vec3f(0.0);
         if (runout < 1.0) {
