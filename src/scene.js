@@ -458,8 +458,7 @@ fn shallowNormal(p: vec2f, footprint: f32) -> vec3f {
   return normalize(vec3f(-tilt.x, 1.0, -tilt.y));
 }
 
-// Return bed coordinates and the length of the submerged ray. The wash
-// above still water is a thin film directly on the exposed slope.
+// Return bed coordinates and the length of the submerged ray.
 fn bedRay(p: vec2f, ray: vec3f, normal: vec3f, depth: f32) -> vec3f {
   let direction = refract(ray, normal, 1.0 / 1.333);
   let path = depth / max(0.00001, bedHeight(direction.xz) - direction.y);
@@ -694,9 +693,12 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let hit = bedRay(p, ray, facet, depth);
     var bottom = sandLight * light;
     if (rock.w >= 0.0) {
-      bottom = throughWater(bottom, max(0.0, rock.w - length(point - eye())));
-    } else if (hit.z > 0.0 && bedHeight(p) < 0.0) {
-      bottom = submergedSand(hit, footprint + pixel * hit.z, direct);
+      // A grazing camera ray can run much farther than the refracted ray.
+      let path = clamp(rock.w - length(point - eye()), 0.0, hit.z);
+      bottom = throughWater(bottom, path);
+    } else if (depth > 0.04) {
+      let submerged = submergedSand(hit, footprint + pixel * hit.z, direct);
+      bottom = mix(bottom, submerged, smoothstep(0.04, 0.08, depth));
     }
     let reflection = waterReflection(ray, facet, pixel);
     // At low angles a pixel spans many facets. Average the sky across
