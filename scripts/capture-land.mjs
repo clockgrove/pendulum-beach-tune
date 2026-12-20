@@ -93,6 +93,18 @@ async function compare(name, first, next) {
   console.log(name, sky ? "sky" : "frame", "peak", peak, "mean", sum / length);
   if (name === "dry-sand-ripples") assert.equal(peak, 0, name);
   if (sky) assert.ok(peak <= 2, `${name} sky changed by ${peak} levels`);
+  if (name === "wet-sand-sheen") {
+    // The draining film crosses the 1 mm contour in this foreground patch.
+    let filmPeak = 0;
+    for (let y = 978; y < 978 + 32; y++) {
+      const start = (y * 1920 + 128) * 3;
+      for (let i = start; i < start + 80 * 3; i++) {
+        filmPeak = Math.max(filmPeak, Math.abs(a[i] - b[i]));
+      }
+    }
+    console.log(name, "film peak", filmPeak);
+    assert.ok(filmPeak <= 2, `${name} film changed by ${filmPeak} levels`);
+  }
 }
 
 const [dir, requested] = process.argv.slice(2);

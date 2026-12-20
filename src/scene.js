@@ -683,38 +683,51 @@ fn rockColor(stone: vec3f, direct: f32) -> vec3f {
   return mix(shade, stone, direct);
 }
 
+// A ray can hit the moving sheet before the sand. Keep the projection
+// of the whole pixel on the slope independent of that hit.
+struct BedPixel {
+  point: vec3f,
+  span: vec2f,
+}
+var<private> bedPixel: BedPixel;
+
 fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let pixel = pixelSize();
   let p = point.xz;
   let footprint = max(span.x, span.y);
-  let direct = sunlight(p, point.y, footprint);
-  let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
-  let grain = detail(p * 6.6, 6.6 * footprint);
   let sheet = sheetAt(p);
-  let wet = sandWetness(sheet);
-  let dry = smoothstep(1.0, 3.7, p.x + 0.34 * grain - 1.04 * coast);
+  let projected = bedPixel.span.x > 0.0;
+  let bank = select(point, bedPixel.point, projected);
+  let landSpan = select(span, bedPixel.span, projected);
+  let width = max(landSpan.x, landSpan.y);
+  let q = bank.xz;
+  let wet = sandWetness(sheetAt(q));
+  // Move the shadow receiver up to the sheet as it covers the film.
+  let cover = smoothstep(0.001, 0.004, sheet.flow.x);
+  let receiver = mix(bank, point, cover);
+  let shadowWidth = mix(width, footprint, cover);
+  let direct = sunlight(receiver.xz, receiver.y, shadowWidth);
+  let coast = detail(vec2f(0.42, q.y * 0.057), landSpan.y * 0.057);
+  let grain = detail(q * 6.6, 6.6 * width);
+  let dry = smoothstep(1.0, 3.7, q.x + 0.34 * grain - 1.04 * coast);
   // The film smooths the wind ripples without changing the underlying pigment.
   let saturation = smoothstep(0.0, 0.49, wet);
   let ripples = dry * (1.0 - saturation);
-  let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
-  let ground = sand(p, footprint, ripples) + vec3f(0.165, 0.148, 0.075) * (dry - ripples)
+  let dunes = detail(q * vec2f(0.72, 0.27), landSpan.x * 0.72 + landSpan.y * 0.27);
+  let ground = sand(q, width, ripples) + vec3f(0.165, 0.148, 0.075) * (dry - ripples)
              + vec3f(0.124, 0.10, 0.082) * dunes * dry;
-  // The shingle is anchored to the sloping bed. Project back to that plane
-  // before testing the shells, or they slide with the rising sheet.
-  let aboveBed = max(0.0, point.y - bedHeight(p));
-  let toBed = aboveBed / max(0.23, bedHeight(ray.xz) - ray.y);
-  let scatter = debris(p + ray.xz * toBed, ray, footprint, ground, direct);
+  let scatter = debris(q, ray, width, ground, direct);
   let bed = scatter.color;
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
   let reflected = mix(diffuse, atmosphere(mirror), direct);
   let glancing = pow(1.0 - abs(ray.y), 3.0);
-  let grit = noise(p * 17.0, min(span.x, span.y) * 13.0);
+  let grit = noise(q * 17.0, min(landSpan.x, landSpan.y) * 13.0);
   let sandGrey = vec3f(0.438, 0.385, 0.365) + (bed.g - 0.43) * 0.78 + grit * 0.18;
   let fill = select(1.0, 0.5, view.weather.y == 1.0);
   // At grazing angles the wet bank reflects the grey sky. Looking down,
   // the warmer grains show through the thin film between waves.
-  let specks = noise(p * 380.0, footprint * 380.0);
+  let specks = noise(q * 380.0, width * 380.0);
   let grains = vec3f(0.572, 0.512, 0.467) + (bed.g - ground.g) * 0.46 + grit * 0.045 + specks * 0.16;
   // The run-up reaches the high-water mark. Fade the damp grains over
   // the last 37 cm of the bank, where the wind ripples are fully exposed.
@@ -723,12 +736,12 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92) * fill, cloudy, view.weather.y == 2.0);
   let sandLight = mix(ambient, bed, direct);
   // Rock shadows cut the direct sun. The film still sees the sky.
-  let light = rockLight(point, footprint, direct);
+  let light = rockLight(receiver, shadowWidth, direct);
   // Damp grains still scatter cloud light after the mirror has faded.
   let bounce = select(vec3f(0), vec3f(0.24, 0.25, 0.29), view.weather.y == 1.0);
   let skylight = (1.0 - light) * direct * smoothstep(0.0, 0.08, wet) * bounce;
   let gloss = smoothstep(0.16, 0.57, wet);
-  let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, gloss, saturation);
+  let film = drainingSand(bank, ray, width, sandLight * light + skylight, direct * light, gloss, saturation);
   // Raised debris keeps its own finish above the film.
   let relief = scatter.coverage;
   let polish = (1.0 - dry) * (0.13 + 0.69 * glancing);
@@ -748,6 +761,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let along = abs(p.y - view.pose.w);
     let bend = 0.00044 * along * along / (1.0 + 0.0016 * along);
     let wind = incident * seaEnergy() / 1.92;
+    let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
     let tide = sin(0.83 * t - 0.47 * p.y + coast * 2.0);
     let scallop = 0.37 * noise(vec2f(p.y * 1.52, t * 0.4), 1.52 * span.y);
     shore = wind * (3.8 + tide * 1.45) + incident * (1.8 * coast - bend + scallop) - p.x;
@@ -966,6 +980,9 @@ fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let p = eye.xz + ray.xz * limit;
   let span = max(fwidth(p), vec2f(0.00001));
   var color: vec3f;
+  let bank = eye + ray * toBed;
+  let landSpan = max(fwidth(bank.xz), vec2f(0.00001));
+  if (down > 0.0) { bedPixel = BedPixel(bank, landSpan); }
   let water = traceSheet(eye, ray, toBed);
   let hit = rockHit(eye, ray, toBed, pixel);
   // A trough may expose sand seaward of the still-water line.
