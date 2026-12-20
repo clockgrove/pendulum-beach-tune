@@ -1,12 +1,14 @@
 {
-  "name": "pendulum-beach-tune",
+  "name": "beach-tune-serve",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "pretest": "if [ \"$GITHUB_ACTIONS\" = true ]; then playwright install --only-shell chromium; fi",
     "test": "node --test"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "playwright": "1.66.0",
+    "sharp": "^0.35.6"
   }
 }
