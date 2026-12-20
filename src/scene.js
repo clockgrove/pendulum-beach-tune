@@ -434,7 +434,10 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
               * (1.0 - smoothstep(0.4, 2.8, blur));
     let normal = shallowNormal(p, sqrt(span.x * span.y));
     let hit = bedRay(p, ray, normal);
-    let bottom = submergedSand(hit, footprint + pixel * hit.z);
+    var bottom = bed * light;
+    if (hit.z > 0.0) {
+      bottom = submergedSand(hit, footprint + pixel * hit.z);
+    }
     let reflection = waterReflection(ray, normal, pixel);
     // At low angles a pixel spans many facets. Average the sky across
     // them, keeping broken glints on the longer, still visible waves.

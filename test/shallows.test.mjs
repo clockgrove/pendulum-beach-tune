@@ -13,6 +13,22 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   let row = id.y;
   let z = f32(id.x) * 0.005;
   let pixel = 0.001;
+  if (view.lens.x > 0.0) {
+    if (id.x != 0u || row != 0u) { return; }
+    // Directly overhead, the film adds reflection without displacing the pebble.
+    let p = vec2f(view.lens.x, view.pose.w);
+    let ray = vec3f(0, -1, 0);
+    let ground = sand(p, pixel, 0.0);
+    let bed = debris(p, ray, pixel, ground);
+    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel);
+    let sky = waterReflection(ray, shallowNormal(p, pixel), pixel);
+    let exposed = mix(bed, atmosphere(-ray), 0.13) * light;
+    let covered = mix(bed, sky.rgb, sky.a) * light;
+    let color = strand(ray, p, vec2f(pixel), pixel);
+    samples[0][0] = vec4f(distance(ground, bed), distance(exposed, covered),
+                          distance(color, exposed), distance(color, covered));
+    return;
+  }
   if (row >= 5u) {
     let p = vec2f(-1.55, select(8.0, 2.0, row == 6u) + z);
     let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel);
@@ -51,7 +67,7 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
   await page.goto("http://localhost/");
-  const [first, next] = await page.evaluate(async (code) => {
+  const [first, next, before, during] = await page.evaluate(async (code) => {
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
     const pipeline = await device.createComputePipelineAsync({
@@ -78,11 +94,11 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
         { binding: 1, resource: { buffer: output } },
       ],
     });
-    async function sample(time) {
+    async function sample(time, seed = "1", x = -1.55, z = 8) {
       device.queue.writeBuffer(
         view,
         0,
-        new Float32Array([1920, 1080, time, "1".codePointAt(0), 0, 0, 0.24, 8, -1.55, 1.5]),
+        new Float32Array([1920, 1080, time, seed.codePointAt(0), 0, 0, 0.24, z, x, 1.5]),
       );
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginComputePass();
@@ -103,8 +119,14 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       readback.unmap();
       return rows;
     }
-    return [await sample(12), await sample(12.5)];
+    const pebble = async (time) => (await sample(time, "0", 0.495, 6.99))[0][0];
+    return [await sample(12), await sample(12.5), await pebble(9), await pebble(12)];
   }, sceneShader + probe);
+
+  assert.ok(before[0] > 0.4, "the pebble stands out from the bare sand");
+  assert.ok(during[1] > 0.05, "the film changes the reflection over the pebble");
+  assert.ok(before[2] < 0.001, "the pebble is exposed at 9 seconds");
+  assert.ok(during[3] < 0.001, "the pebble shows through clear wash at 12 seconds");
 
   const [sand, green, blue, sky, sun, lit, shade] = first;
   // Foam can hide individual samples along the strip.
