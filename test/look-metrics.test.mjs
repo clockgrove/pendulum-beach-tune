@@ -72,6 +72,24 @@ test("vertical dark runs and the minimum width use reference pixels", () => {
   assert.equal(width.pass, true);
 });
 
+test("the scaled solar disc passes at the upper limit and fails one frame pixel beyond it", () => {
+  const spec = study(1280, 1, [{ ...scan, name: "solar disc", target: 24, tolerance: 6 }]);
+  const disc = pixels => frame(("." + "#".repeat(pixels)).padEnd(3712, "."));
+  const [, , limit] = measure(spec, disc(87));
+  assert.equal(limit.value, 30);
+  assert.equal(limit.pass, true);
+  const [, , beyond] = measure(spec, disc(88));
+  assert.equal(beyond.value, 88 * 1280 / 3712);
+  assert.equal(beyond.pass, false);
+});
+
+test("a run exactly at the scaled minimum width survives filtering", () => {
+  const spec = study(3, 1, [{ ...scan, minWidth: 1, target: 1 }]);
+  const [, , width] = measure(spec, frame(".".repeat(49) + "#".repeat(49) + ".".repeat(49)));
+  assert.equal(width.value, 1);
+  assert.equal(width.pass, true);
+});
+
 test("missing features, zero denominators and collapsed regions fail", () => {
   const spec = study(8, 1);
   const [, ratio, width] = measure(spec, frame("........"));

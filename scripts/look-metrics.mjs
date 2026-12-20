@@ -46,7 +46,10 @@ function scale(study, frame, { region, axis, tone, threshold, metric, minWidth =
   const horizontal = axis === "x";
   const [first, end] = horizontal ? [left, right] : [top, bottom];
   const [startLine, endLine] = horizontal ? [top, bottom] : [left, right];
-  const units = horizontal ? study.width / frame.width : study.height / frame.height;
+  const referenceSize = horizontal ? study.width : study.height;
+  const frameSize = horizontal ? frame.width : frame.height;
+  // Dividing first can round an exact boundary past an inclusive limit.
+  const referencePixels = length => length * referenceSize / frameSize;
   const counts = new Map();
   let total = 0;
   for (let line = startLine; line < endLine; line++) {
@@ -59,7 +62,7 @@ function scale(study, frame, { region, axis, tone, threshold, metric, minWidth =
         start ??= p;
       } else if (start !== null) {
         // Only runs bracketed on both sides have a known width and centre.
-        if (start > first && (p - start) * units >= minWidth) {
+        if (start > first && referencePixels(p - start) >= minWidth) {
           const centre = (start + p) / 2;
           if (metric === "width" || previous !== null) {
             const length = metric === "width" ? p - start : centre - previous;
@@ -80,7 +83,7 @@ function scale(study, frame, { region, axis, tone, threshold, metric, minWidth =
     cumulative += counts.get(length);
     if (cumulative >= total / 2) lower ??= length;
     if (cumulative > total / 2) {
-      return (lower + length) / 2 * units;
+      return referencePixels((lower + length) / 2);
     }
   }
 }
