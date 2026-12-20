@@ -17,6 +17,12 @@
 
 See [package-lock.json](package-lock.json) for versions and the installed `@img/sharp-libvips-*/README.md` for the full list of bundled libraries and licences on each platform.
 
+## Browser tests
+
+| Library | Source | Licence |
+|---|---|---|
+| Playwright and Playwright Core | [Microsoft Playwright](https://github.com/microsoft/playwright) | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
+
 ## Photographs
 
 [The source catalogue](reference/SOURCES.md) describes each study and its edits. Both halves of `docs/swash-comparison.png` use the same CC0 photograph, `swash-foam.jpg`.
@@ -38,4 +44,3 @@ See [package-lock.json](package-lock.json) for versions and the installed `@img/
 | [`cloud-shadows.jpg`](https://commons.wikimedia.org/wiki/File:Clouds_and_shadows_over_the_Atlantic.JPG) | Miguel303xm | [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) |
 | [`overcast.jpg`](https://commons.wikimedia.org/wiki/File:DSC_6702_A_quiet_overcast_beach_with_moody_clouds_rolling_in_over_calm_waters_and_a_few_distant_figures_along_the_shoreline.jpg) | PattayaPatrol | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | [`windy-sea.jpg`](https://commons.wikimedia.org/wiki/File:Sangenjo,_La_Lanzada_09.jpg) | LBM1948 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| Playwright and Playwright Core (browser tests) | [Microsoft Playwright](https://github.com/microsoft/playwright) | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |
