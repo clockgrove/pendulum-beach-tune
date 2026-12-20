@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
+import { openScenePage, openWebGPUPage } from "../smoke/webgpu-page.mjs";
 import { sceneShader } from "../src/scene.js";
 import { bedHeight } from "../src/terrain.js";
 
@@ -21,6 +21,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   if (view.lens.x > 0.0) {
     if (id.x != 0u || row != 0u) { return; }
     // Directly overhead, the film adds reflection without displacing the pebble.
+    view.pose.w = 6.99;
     let p = vec2f(view.lens.x, view.pose.w);
     let ray = vec3f(0, -1, 0);
     let ground = sand(p, pixel, 0.0);
@@ -29,7 +30,9 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     let sky = waterReflection(ray, shallowNormal(p, pixel), pixel);
     let exposed = mix(bed, atmosphere(-ray), 0.13) * light;
     let covered = mix(bed, sky.rgb, sky.a) * light;
-    let point = vec3f(p.x, sheetAt(p).elevation, p.y);
+    let sheet = sheetAt(p);
+    samples[0][1] = sheet.flow;
+    let point = vec3f(p.x, sheet.elevation, p.y);
     let color = strand(ray, point, vec2f(pixel), miss);
     samples[0][0] = vec4f(distance(ground, bed), distance(exposed, covered),
                           distance(color, exposed), distance(color, covered));
@@ -220,4 +223,62 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
     "no caustics behind the reef",
   );
   assert.deepEqual(laterShade, shade, "shadowed sand stays still as the ripples move");
+});
+
+test("The moving swash exposes the pebble and covers it with a clear film", async (t) => {
+  const page = await openScenePage(t, { width: 96, height: 64 });
+  // Reuse the actual textures, sampler and uniforms bound by the renderer.
+  await page.addInitScript(() => {
+    const create = GPUDevice.prototype.createBindGroup;
+    GPUDevice.prototype.createBindGroup = function (descriptor) {
+      window.shoreBindings = { device: this, entries: descriptor.entries };
+      GPUDevice.prototype.createBindGroup = create;
+      return create.call(this, descriptor);
+    };
+  });
+  async function pebble(time) {
+    await page.goto(`/index.html?t=${time}&seed=0&wind=1.5&direction=30&tier=high`);
+    await page.waitForFunction(() => window.beachReady);
+    return page.evaluate(async (code) => {
+      const { device, entries } = window.shoreBindings;
+      const pipeline = await device.createComputePipelineAsync({
+        layout: "auto",
+        compute: {
+          module: device.createShaderModule({ code }),
+          entryPoint: "probe",
+          constants: { eyeX: 0.495, lensScale: 1.5 },
+        },
+      });
+      const output = device.createBuffer({
+        size: 8 * 64 * 16,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      const group = device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [...entries, { binding: 1, resource: { buffer: output } }],
+      });
+      const readback = device.createBuffer({
+        size: 32, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+      });
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(1);
+      pass.end();
+      encoder.copyBufferToBuffer(output, 0, readback, 0, readback.size);
+      device.queue.submit([encoder.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const result = Array.from(new Float32Array(readback.getMappedRange()));
+      readback.unmap();
+      return result;
+    }, sceneShader + probe);
+  }
+
+  const [contrast, , exposedError, , dryDepth] = await pebble(0);
+  const [, reflection, , coveredError, depth, vx] = await pebble(8);
+  assert.equal(dryDepth, 0);
+  assert.ok(contrast > 0.4 && exposedError < 0.001, "the pebble is exposed");
+  assert.ok(depth > 0.01 && depth < 0.04 && vx < 0, "a thin sheet drains over the pebble");
+  assert.ok(reflection > 0.05 && coveredError < 0.001, "the pebble shows through clear wash");
 });
