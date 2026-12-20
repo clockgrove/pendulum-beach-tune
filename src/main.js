@@ -1,3 +1,6 @@
+import { detailCamera } from "./debris.js";
+import { colonyCamera, wetCamera } from "./rocks.js";
+import { bedHeight, dryCamera } from "./terrain.js";
 import { sceneShader } from "./scene.js";
 import {
   QualityController,
@@ -24,7 +27,21 @@ function seedValue(text) {
 }
 
 const seed = seedValue(params.get("seed") ?? "1");
-const pose = { yaw: 0, pitch: -0.1, height: 1.65, distance: 0 };
+const studies = new Map([
+  ["barnacles", colonyCamera],
+  ["dry-sand-ripples", dryCamera],
+  ["shore-detail", detailCamera],
+  ["wet-rocks", wetCamera],
+]);
+const camera = studies.get(params.get("study")) ?? {
+  x: 0,
+  y: 1.65,
+  z: 0,
+  yaw: 0,
+  pitch: -0.1,
+  scale: 0.96,
+};
+const pose = { ...camera };
 let dirty = true;
 let running = true;
 window.beachReady = false;
@@ -71,15 +88,15 @@ function bindCamera() {
     button.onlostpointercapture = (event) => walkers.delete(event.pointerId);
     button.onclick = (event) => {
       if (event.detail === 0) {
-        pose.distance += 0.5 * direction;
+        pose.z += 0.5 * direction;
         dirty = true;
       }
     };
   }
 
   crouch.onclick = () => {
-    const low = pose.height === 1.65;
-    pose.height = low ? 0.24 : 1.65;
+    const low = pose.y === camera.y;
+    pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
     crouch.setAttribute("aria-pressed", String(low));
     crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
     dirty = true;
@@ -122,7 +139,7 @@ function bindCamera() {
     let walk = keys.has("KeyW") - keys.has("KeyS");
     for (const direction of walkers.values()) walk += direction;
     if (walk) {
-      pose.distance += Math.sign(walk) * dt * 1.6;
+      pose.z += Math.sign(walk) * dt * 1.6;
       dirty = true;
     }
   };
@@ -138,7 +155,7 @@ async function renderer(device) {
     vertex: { module, entryPoint: "vertexMain" },
     fragment: { module, entryPoint: "fragmentMain", targets: [{ format }] },
   });
-  const values = new Float32Array(8);
+  const values = new Float32Array(12);
   const buffer = device.createBuffer({
     size: values.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -166,8 +183,10 @@ async function renderer(device) {
       seed,
       pose.yaw,
       pose.pitch,
-      pose.height,
-      pose.distance,
+      pose.y,
+      pose.z,
+      pose.x,
+      pose.scale,
     ]);
     device.queue.writeBuffer(buffer, 0, values);
     const encoder = device.createCommandEncoder();
