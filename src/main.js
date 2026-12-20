@@ -75,6 +75,17 @@ const shoreStudies = new Map([
     },
   ],
   ["wet-rocks", wetCamera],
+  [
+    "wet-sand-sheen",
+    {
+      x: 3.426,
+      y: bedHeight(3.426, 1.3) + 0.33,
+      z: 1.3,
+      yaw: -2.98,
+      pitch: -0.222,
+      scale: 0.67,
+    },
+  ],
 ]);
 const offshore = -Math.PI / 2;
 const studies = new Map([
@@ -285,31 +296,34 @@ async function renderer(device) {
   let cameraZ = pose.z;
   let field = simulation.frame(seconds, cameraZ, frozen);
   const size = [field.width, field.height];
-  function texture(format) {
+  function texture(format, size) {
     return device.createTexture({
       size,
       format,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
   }
-  const flow = texture("rgba16float");
-  const terrain = texture("r16float");
+  const flow = texture("rgba16float", size);
+  // Keeping the planes together lets the bed and film share one upload.
+  const atlasSize = [field.width, 2 * field.height];
+  const terrain = texture("r16float", atlasSize);
   const water = new Float16Array(field.data.length);
-  const bed = new Float16Array(field.bed.length);
+  const atlas = new Float16Array(2 * field.bed.length);
   function upload() {
     window.beachSwash = field;
     water.set(field.data);
-    for (let i = 0; i < bed.length; i++) {
+    for (let i = 0; i < field.bed.length; i++) {
       // Dry rock peaks would lift adjacent water during bilinear filtering.
-      bed[i] = field.data[4 * i] < 0.001
+      atlas[i] = field.data[4 * i] < 0.001
         ? bedHeight(
             field.x + (i % field.width) * field.spacing,
             field.z + Math.floor(i / field.width) * field.spacing,
           )
         : field.bed[i];
     }
+    atlas.set(field.wetness, field.bed.length);
     device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
-    device.queue.writeTexture({ texture: terrain }, bed, { bytesPerRow: field.width * 2 }, size);
+    device.queue.writeTexture({ texture: terrain }, atlas, { bytesPerRow: field.width * 2 }, atlasSize);
   }
   upload();
   const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
