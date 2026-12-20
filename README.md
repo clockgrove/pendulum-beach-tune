@@ -6,6 +6,22 @@ It is built by [Pendulum](https://github.com/clockgrove/pendulum), which turns G
 requests with a coding agent. Each part of the scene is an Objective issue; follow the closed ones to see how it was
 made.
 
+## Change the day
+
+Drag **Sun** left from golden hour to dusk, choose **Clear**, **Scattered** or **Overcast**,
+and adjust **Wind** to change the waves and the speed of the clouds. On a frozen frame, press
+a key or tap the scene to reveal the controls.
+
+Open `/index.html?sun=0.5&clouds=scattered&wind=12` for a breezy evening. Set `sun` from
+0 (dusk) to 1 (golden hour), and `clouds` to `clear`, `scattered` or `overcast`. The beach starts
+at golden hour under a clear sky with a wind of 7 m/s. Try `wind=24` for strong wind.
+
+These views set the camera and initial weather. Explicit weather parameters override the defaults.
+
+- `/index.html?view=cloud-shadows&t=12&seed=1&tier=high` looks down through scattered clouds.
+- `/index.html?view=overcast&t=12&seed=1&tier=high` looks along the grey shore.
+- `/index.html?view=sky-golden-hour&t=12&seed=1&tier=high` faces the low sun over open water.
+
 ## Open sea
 
 Open `/index.html?view=sea&wind=7&direction=0` to face the swell. The same view is available as
