@@ -122,6 +122,7 @@ test("Space activates Sound without activating the movement buttons", async (t) 
   const page = await openScenePage(t, { width: 480, height: 208 });
   await page.goto("/index.html?t=0");
   await page.waitForFunction(() => window.beachReady);
+  await page.keyboard.press("Shift");
   await page.evaluate(() => {
     window.activations = [];
     document.addEventListener("click", (event) => activations.push(event.target.id));
@@ -136,6 +137,7 @@ test("a failed initial audio update leaves Sound off and the scene usable", asyn
   const page = await openScenePage(t, { width: 480, height: 208 });
   await page.goto("/index.html?t=0");
   await page.waitForFunction(() => window.beachReady);
+  await page.keyboard.press("Shift");
   await page.evaluate(() => {
     const schedule = AudioParam.prototype.setTargetAtTime;
     AudioParam.prototype.setTargetAtTime = () => {
