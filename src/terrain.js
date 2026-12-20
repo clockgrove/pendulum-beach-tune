@@ -39,9 +39,11 @@ fn sand(p: vec2f, footprint: f32, dry: f32) -> vec3f {
   color += (drift * 0.064 + folds * 0.04) * vec3f(1.0, 0.83, 0.64);
 
   let flecks = noise(p * 63.0, 63.0 * footprint);
+  let skew = mat2x2f(0.8, 0.6, -0.6, 0.8) * p;
+  let clusters = noise(skew * 103.0, 103.0 * footprint) * smoothstep(0.002, 0.004, footprint);
   let grit = noise(uv * 265.0, 265.0 * footprint);
-  let quartz = noise(p * 1120.0, 1120.0 * footprint);
-  color += (0.10 * flecks + 0.26 * grit + 0.38 * quartz) * vec3f(1.0, 0.91, 0.78);
+  let quartz = noise(skew * 1120.0, 1120.0 * footprint);
+  color += (0.10 * flecks + 0.18 * clusters + 0.26 * grit + 0.38 * quartz) * vec3f(1.0, 0.91, 0.78);
   return color;
 }
 `;
