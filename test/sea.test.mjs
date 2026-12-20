@@ -8,9 +8,6 @@ const height = 216;
 
 async function openSea(t) {
   const page = await openScenePage(t, { width, height });
-  await page.route("**/src/swash.js", (route) =>
-    route.fulfill({ path: import.meta.dirname + "/../src/swash.js" }),
-  );
   return async (view, wind, options = {}) => {
     const query = new URLSearchParams({ view, wind, t: 12, seed: 1, ...options });
     await page.goto("/index.html?" + query);

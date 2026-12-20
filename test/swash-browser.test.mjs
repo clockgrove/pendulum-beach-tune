@@ -1,21 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
+import { openScenePage } from "../smoke/webgpu-page.mjs";
 
 async function openShore(t, query) {
-  const page = await openWebGPUPage(t, {
-    baseURL: "http://127.0.0.1",
-    viewport: { width: 144, height: 96 },
-  });
-  await page.route("**/*", (route) => {
-    const { pathname } = new URL(route.request().url());
-    if (!/^\/(index\.html|style\.css|src\/\w+\.js)$/.test(pathname))
-      return route.abort();
-    return route.fulfill({
-      path: fileURLToPath(new URL(".." + pathname, import.meta.url)),
-    });
-  });
+  const page = await openScenePage(t, { width: 144, height: 96 });
   await page.addInitScript(() => {
     window.uploads = {};
     const queue = GPUQueue.prototype;
@@ -37,7 +25,7 @@ async function openShore(t, query) {
     };
     const writeBuffer = queue.writeBuffer;
     queue.writeBuffer = function (buffer, offset, data, ...rest) {
-      window.uploads.view = data.slice();
+      if (buffer.size === 64) window.uploads.view = data.slice();
       return writeBuffer.call(this, buffer, offset, data, ...rest);
     };
   });
@@ -46,15 +34,13 @@ async function openShore(t, query) {
   return page;
 }
 
-test("frozen benchmark and redraws keep sound, water textures and pixels in sync", async (t) => {
-  const page = await openShore(t, "wind=11&direction=45&seed=A&t=1.25&bench=1");
-  const result = await page.evaluate(async () => {
+async function checkFrozenWater(page, wind) {
+  const result = await page.evaluate(async (wind) => {
     const { createSwash } = await import("/src/swash.js");
     const { bedHeight } = await import("/src/terrain.js");
-    const model = createSwash({ wind: 11, direction: Math.PI / 4, seed: 65 });
+    const model = createSwash({ wind, direction: Math.PI / 4, seed: 65 });
     const expected = model.frame(1.25);
     const { width, height, x, z, spacing, data, bed } = window.beachSwash;
-    window.before = structuredClone(window.beachSwash);
     const { view, rgba16float, r16float } = window.uploads;
     let dryRock = false;
     const matchesBed = bed.every((elevation, i) => {
@@ -71,16 +57,23 @@ test("frozen benchmark and redraws keep sound, water textures and pixels in sync
       matchesFlow: data.every((v, i) =>
         v === expected.data[i] && rgba16float[i] === Math.f16round(v)),
       matchesView: view[2] === 1.25 && view[10] === Math.fround(x) && view[11] === Math.fround(z),
+      matchesWeather: view[3] === 65 && view[12] === wind && view[13] === Math.fround(Math.PI / 4),
     };
-  });
+  }, wind);
   assert.deepEqual(result, {
     dryRock: true,
     matchesBed: true,
     size: true,
     matchesFlow: true,
     matchesView: true,
+    matchesWeather: true,
   });
+}
 
+test("frozen benchmark and redraws keep sound, water textures and pixels in sync", async (t) => {
+  const page = await openShore(t, "wind=11&direction=45&seed=A&t=1.25&bench=1");
+  await checkFrozenWater(page, 11);
+  await page.evaluate(() => { window.before = structuredClone(window.beachSwash); });
   const standing = await page.screenshot();
   for (const preset of [-1, 0]) {
     await page.evaluate(() => document.querySelector("#crouch").click());
@@ -94,6 +87,13 @@ test("frozen benchmark and redraws keep sound, water textures and pixels in sync
     }));
     assert.equal(standing.equals(await page.screenshot()), preset === 0);
   }
+
+  await page.keyboard.press("Shift");
+  await page.getByLabel("Wind speed").press("End");
+  await page.waitForFunction(() => window.beachReady);
+  await checkFrozenWater(page, 30);
+  assert.ok(await page.evaluate(() =>
+    window.beachSwash.data.some((v, i) => v !== window.before.data[i])));
 });
 
 test("live draws refresh the same sound buffers and upload the moving water", async (t) => {

@@ -10,7 +10,6 @@ async function openBeach(t) {
   for (const [path, file] of sceneFiles) {
     files.set(path, readFileSync(file));
   }
-  files.set("/src/swash.js", readFileSync(new URL("../src/swash.js", import.meta.url)));
   const server = createServer((req, res) => {
     const { pathname } = new URL(req.url, "http://localhost");
     if (!files.has(pathname)) return res.writeHead(404).end();
