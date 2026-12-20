@@ -131,21 +131,23 @@ let mix;
 let audible = false;
 let field;
 
-function disableSound() {
+function showSoundState() {
+  sound.setAttribute("aria-pressed", String(audible));
+  sound.title = audible ? "Mute sound" : "Enable sound";
+}
+
+function disableSound(error) {
+  if (error) console.warn("Sound unavailable", error);
   audible = false;
+  showSoundState();
   sound.hidden = true;
   if (audioContext && audioContext.state !== "closed") {
-    audioContext.close().catch(() => {});
+    audioContext.close().catch((error) => console.warn("Closing audio failed", error));
   }
 }
 
 function updateSound() {
-  if (!audible || !field) return;
-  try {
-    mix.update(soundSources(field, weather, pose), pose);
-  } catch {
-    disableSound();
-  }
+  if (audible && field) mix.update(soundSources(field, weather, pose), pose);
 }
 
 function setSound(enabled) {
@@ -157,10 +159,9 @@ function setSound(enabled) {
     audible = enabled;
     updateSound();
     mix.setMuted(!enabled);
-    sound.setAttribute("aria-pressed", String(enabled));
-    sound.title = enabled ? "Mute sound" : "Enable sound";
-  } catch {
-    disableSound();
+    showSoundState();
+  } catch (error) {
+    disableSound(error);
   }
 }
 
@@ -291,7 +292,8 @@ function bindCamera() {
     }
   };
   window.onkeyup = (event) => {
-    keys.delete(event.code);
+    if (event.target === sound && event.code === "Space") return;
+    return keys.delete(event.code);
   };
   window.onblur = () => {
     keys.clear();
@@ -409,7 +411,11 @@ async function renderer(device) {
       field = simulation.frame(seconds, cameraZ, frozen);
       upload();
     }
-    updateSound();
+    try {
+      updateSound();
+    } catch (error) {
+      disableSound(error);
+    }
     values.set([
       w,
       h,
