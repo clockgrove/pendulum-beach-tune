@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
 import { sceneShader } from "../src/scene.js";
-import { sprayShader, windyCamera } from "../src/spray.js";
+import { windyCamera } from "../src/spray.js";
 
 const probe = /* wgsl */ `
 @group(0) @binding(1) var<storage, read_write> samples: array<vec4f>;
@@ -30,7 +30,6 @@ test("strong wind carries spray above the breaker and respects nearer surfaces",
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
   await page.goto("http://localhost/");
-  const shader = sceneShader.includes(sprayShader) ? sceneShader : sceneShader + sprayShader;
   const [calm, storm, crosswind, later] = await page.evaluate(async ({ code, camera }) => {
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
@@ -87,7 +86,7 @@ test("strong wind carries spray above the breaker and respects nearer surfaces",
       await sample(7, 0, 1), await sample(24, 0, 1),
       await sample(24, Math.PI / 2, 1), await sample(24, 0, 1.08),
     ];
-  }, { code: shader + probe, camera: windyCamera });
+  }, { code: sceneShader + probe, camera: windyCamera });
 
   assert.ok(calm.every((v) => v === 0), "ordinary winds leave the scene intact");
   const count = (check) => storm.filter((v, i) => i % 4 === 0 && check(v, i)).length;

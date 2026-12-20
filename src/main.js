@@ -1,5 +1,6 @@
 import { detailCamera } from "./debris.js";
 import { colonyCamera, wetCamera } from "./rocks.js";
+import { windyCamera } from "./spray.js";
 import { bedHeight, dryCamera } from "./terrain.js";
 import { createSwash } from "./swash.js";
 import { sceneShader } from "./scene.js";
@@ -52,6 +53,18 @@ const shoreStudies = new Map([
   ["dry-sand-ripples", dryCamera],
   ["shore-detail", detailCamera],
   [
+    "foam-cycle",
+    {
+      x: 4.16,
+      y: bedHeight(4.16, -1.55) + standingHeight,
+      z: -1.55,
+      yaw: -1.26,
+      pitch: -0.49,
+      scale: 0.84,
+      crouched: true,
+    },
+  ],
+  [
     "swash-cycle",
     {
       x: 4.27,
@@ -94,6 +107,7 @@ const studies = new Map([
     "overcast",
     { preset: 4, x: 32, yaw: -0.94, pitch: 0.029, clouds: "overcast" },
   ],
+  ["windy-sea", windyCamera],
   ["sky-golden-hour", { preset: 5, yaw: offshore, pitch: 0.039 }],
 ]);
 const shoreCamera = shoreStudies.get(params.get("study"));
@@ -107,7 +121,7 @@ const camera = shoreCamera ?? {
   z: 0,
   yaw: study?.yaw ?? 0,
   pitch: study?.pitch ?? -0.1,
-  scale: 0.96,
+  scale: study?.scale ?? 0.96,
 };
 const pose = { ...camera };
 let crouched = false;
@@ -292,12 +306,15 @@ async function renderer(device) {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
   }
+  const history = texture("rgba16float");
   const flow = texture("rgba16float");
   const terrain = texture("r16float");
   const water = new Float16Array(field.data.length);
   const bed = new Float16Array(field.bed.length);
   function upload() {
     window.beachSwash = field;
+    water.set(field.history);
+    device.queue.writeTexture({ texture: history }, water, { bytesPerRow: field.width * 8 }, size);
     water.set(field.data);
     for (let i = 0; i < bed.length; i++) {
       // Dry rock peaks would lift adjacent water during bilinear filtering.
@@ -321,6 +338,7 @@ async function renderer(device) {
       { binding: 3, resource: sampler },
       { binding: 4, resource: terrain.createView() },
       { binding: 5, resource: { buffer: skyBuffer } },
+      { binding: 6, resource: history.createView() },
     ],
   });
   let drift = 0;
