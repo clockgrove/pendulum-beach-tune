@@ -965,9 +965,9 @@ fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let distance = select(fallback, water, water >= 0.0);
   let point = eye + distance * ray;
   // Interpolation of the 20 cm flow cells rounds off the fracture planes.
-  // At contact keep the wet stone finish, then build up the full wash
-  // over one cell of separation along the camera ray.
-  let wash = select(1.0, smoothstep(0.0, cellSize, hit.w - distance), hit.w >= 0.0);
+  // Keep the wet stone finish within half a cell of the traced surface,
+  // where the sheet cannot reliably distinguish runoff from submersion.
+  let wash = select(1.0, smoothstep(0.5 * cellSize, cellSize, hit.w - distance), hit.w >= 0.0);
   if (wash > 0.0) {
     if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
       let width = pixel * distance / max(0.08, abs(ray.y));
