@@ -228,20 +228,31 @@ async function start() {
   }
 
   const updateCamera = bindCamera();
-  function updateStats(frameMs) {
+  let previous;
+  let generation = 0;
+  function updateStats(frameMs = null) {
     const { tier, automatic } = controller;
-    const fps = 1000 / frameMs;
+    const fps = frameMs === null ? null : 1000 / frameMs;
     window.beachStats = { tier, automatic, software, frameMs, fps };
-    window.beachReady = true;
+    window.beachReady = frameMs !== null;
     quality.options[0].textContent =
       "Auto · " + tier[0].toUpperCase() + tier.slice(1);
     metrics.textContent =
-      Math.round(fps) + " fps · " + frameMs.toFixed(1) + " ms";
+      frameMs === null
+        ? "Measuring…"
+        : Math.round(fps) + " fps · " + frameMs.toFixed(1) + " ms";
   }
 
   quality.onchange = () => {
+    const before = controller.tier;
     controller.select(quality.value);
-    if (window.beachStats) updateStats(window.beachStats.frameMs);
+    if (controller.tier !== before) {
+      generation++;
+      previous = undefined;
+      updateStats();
+    } else {
+      updateStats(window.beachStats?.frameMs);
+    }
     dirty = true;
   };
   controls.hidden = frozen;
@@ -253,17 +264,23 @@ async function start() {
     window.addEventListener("keydown", reveal, { once: true });
   }
 
-  let previous;
-  let frames = 0;
-  let elapsed = 0;
   document.onvisibilitychange = () => {
     previous = undefined;
-    frames = elapsed = 0;
     controller.sample(0);
   };
 
+  async function drawAndWait() {
+    const submission = generation;
+    const start = performance.now();
+    draw(frozen ? time : 0, controller.tier);
+    await device.queue.onSubmittedWorkDone();
+    if (running && frozen && submission === generation) {
+      updateStats(Math.max(0.01, performance.now() - start));
+    }
+  }
+
   const startTime = performance.now();
-  function frame(now) {
+  async function frame(now) {
     if (!running) return;
     try {
       const ms = now - previous;
@@ -272,27 +289,22 @@ async function start() {
         updateCamera(Math.min(ms, 100) / 1000);
         if (!frozen) {
           const before = controller.tier;
-          controller.sample(ms);
-          frames++;
-          elapsed += ms;
-          if (elapsed >= 400 || before !== controller.tier) {
-            updateStats(elapsed / frames);
-            frames = elapsed = 0;
+          const average = controller.sample(ms);
+          if (before !== controller.tier || average !== undefined) {
+            updateStats(average);
           }
         }
       }
-      draw(frozen ? time : (now - startTime) / 1000, controller.tier);
+      if (frozen && !window.beachReady) await drawAndWait();
+      else draw(frozen ? time : (now - startTime) / 1000, controller.tier);
       requestAnimationFrame(frame);
     } catch (error) {
       stop(error);
     }
   }
 
-  const first = performance.now();
-  draw(frozen ? time : 0, controller.tier);
-  await device.queue.onSubmittedWorkDone();
+  await drawAndWait();
   if (!running) return;
-  if (frozen) updateStats(Math.max(0.01, performance.now() - first));
   status.hidden = true;
   requestAnimationFrame(frame);
 }

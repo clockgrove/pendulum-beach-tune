@@ -95,3 +95,20 @@ test("fallback and known software adapters stay low even after a manual override
     assert.equal(quality.tier, "low");
   }
 });
+
+test("timing windows contain only frames from the displayed tier", () => {
+  const quality = new QualityController({ software: false, targetMs: 10 });
+  frames(quality, 99, 20);
+  assert.equal(quality.sample(20), undefined);
+  assert.equal(quality.tier, "medium");
+  frames(quality, 38, 10);
+  assert.equal(quality.sample(10), undefined);
+  assert.equal(quality.sample(10), 10);
+
+  frames(quality, 30, 10);
+  quality.select("low");
+  frames(quality, 14, 25);
+  assert.equal(quality.sample(25), undefined);
+  quality.select("auto");
+  assert.equal(quality.sample(25), 25);
+});

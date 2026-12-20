@@ -20,6 +20,8 @@ export class QualityController {
   #frames = 0;
   #elapsed = 0;
   #smoothWindows = 0;
+  #timedFrames = 0;
+  #timedMs = 0;
   #probeDelay = tiers.map(() => firstProbe);
 
   constructor({ software, targetMs }) {
@@ -42,8 +44,10 @@ export class QualityController {
   select(mode) {
     if (mode !== "auto" && !tiers.includes(mode))
       throw new RangeError("Unknown tier");
+    const before = this.tier;
     this.#automatic = mode === "auto";
     if (!this.#automatic && !this.#software) this.#level = tiers.indexOf(mode);
+    if (before !== this.tier) this.#resetTiming();
     this.#probeDelay.fill(firstProbe);
     this.#reset();
   }
@@ -54,7 +58,28 @@ export class QualityController {
     this.#smoothWindows = 0;
   }
 
+  #resetTiming() {
+    this.#timedFrames = 0;
+    this.#timedMs = 0;
+  }
+
   sample(frameMs) {
+    const before = this.tier;
+    this.#adapt(frameMs);
+    // The interval ending on an automatic switch belongs to the old tier.
+    if (before !== this.tier || !(frameMs > 0)) {
+      this.#resetTiming();
+      return;
+    }
+    this.#timedFrames++;
+    this.#timedMs += frameMs;
+    if (this.#timedMs < 400) return;
+    const average = this.#timedMs / this.#timedFrames;
+    this.#resetTiming();
+    return average;
+  }
+
+  #adapt(frameMs) {
     if (this.#software || !this.#automatic) return;
     if (!(frameMs > 0 && frameMs < 1000)) {
       this.#reset();
