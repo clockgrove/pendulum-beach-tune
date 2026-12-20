@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
+import { sceneShader } from "../src/scene.js";
+
+// Trace a short strip off the reef, then sample fixed points on the bed
+// so moving reflections or a displaced view cannot stand in for caustics.
+const probe = /* wgsl */ `
+@group(0) @binding(1) var<storage, read_write> samples: array<array<vec4f, 64>>;
+
+@compute @workgroup_size(64)
+fn probe(@builtin(global_invocation_id) id: vec3u) {
+  let row = id.y;
+  let z = f32(id.x) * 0.005;
+  let pixel = 0.001;
+  if (row >= 5u) {
+    let p = vec2f(-1.55, select(8.0, 2.0, row == 6u) + z);
+    let light = rockLight(vec3f(p.x, bedHeight(p), p.y), pixel);
+    let color = submergedSand(vec3f(p, -bedHeight(p)), pixel);
+    samples[row][id.x] = vec4f(color.rg, light, caustics(p, pixel, light));
+    return;
+  }
+
+  let p = vec2f(array(-1.55, -8.0, -15.0, -1.55, -1.55)[row], 8.0 + z);
+  let normal = shallowNormal(p, pixel);
+  var ray = vec3f(0, -0.8, -0.6);
+  var expected = vec3f(0);
+  if (row == 0u) {
+    let direction = refract(ray, normal, 1.0 / 1.333);
+    let path = -bedHeight(p) / (bedHeight(direction.xz) - direction.y);
+    expected = submergedSand(vec3f(p + path * direction.xz, path), pixel * (1.0 + path));
+  } else if (row == 3u) {
+    let tangent = normalize(vec3f(normal.z, 0, -normal.x));
+    ray = normalize(select(tangent, -tangent, dot(tangent, sun) > 0.0) - 0.02 * normal);
+    expected = skyLight(reflect(ray, normal), pixel);
+  } else if (row == 4u) {
+    ray = reflect(sun, normal);
+    if (ray.y >= 0.0) {
+      samples[row][id.x] = vec4f(0);
+      return;
+    }
+  }
+  let color = strand(ray, p, vec2f(pixel), pixel);
+  samples[row][id.x] = vec4f(color, distance(color, expected));
+}
+`;
+
+test("Shallows refract sand and focus sunlight outside rock shadows", { timeout: 60_000 }, async (t) => {
+  const page = await openWebGPUPage(t);
+  await page.route("http://localhost/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+  );
+  await page.goto("http://localhost/");
+  const [first, next] = await page.evaluate(async (code) => {
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    const pipeline = await device.createComputePipelineAsync({
+      layout: "auto",
+      compute: { module: device.createShaderModule({ code }), entryPoint: "probe" },
+    });
+    const size = 7 * 64 * 4 * Float32Array.BYTES_PER_ELEMENT;
+    const view = device.createBuffer({
+      size: 64,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const output = device.createBuffer({
+      size,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    const readback = device.createBuffer({
+      size,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const group = device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: view } },
+        { binding: 1, resource: { buffer: output } },
+      ],
+    });
+    async function sample(time) {
+      device.queue.writeBuffer(
+        view,
+        0,
+        new Float32Array([1920, 1080, time, "1".codePointAt(0), 0, 0, 0.24, 8, -1.55, 1.5]),
+      );
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(1, 7);
+      pass.end();
+      encoder.copyBufferToBuffer(output, 0, readback, 0, size);
+      device.queue.submit([encoder.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const values = new Float32Array(readback.getMappedRange());
+      const rows = Array.from({ length: 7 }, (_, row) =>
+        Array.from({ length: 64 }, (_, i) => {
+          const offset = 4 * (row * 64 + i);
+          return Array.from(values.subarray(offset, offset + 4));
+        }),
+      );
+      readback.unmap();
+      return rows;
+    }
+    return [await sample(12), await sample(12.5)];
+  }, sceneShader + probe);
+
+  const [sand, green, blue, sky, sun, lit, shade] = first;
+  // Foam can hide individual samples along the strip.
+  const most = (row, matches) => row.filter(matches).length > row.length / 2;
+  assert.ok(
+    most(sand, ([r, g, b, error]) => r > g && g > b && error < 0.04),
+    "looking down shows warm sand at the refracted bed position",
+  );
+  assert.ok(most(green, ([r, g, b]) => g > r && g > b), "green in deeper water");
+  assert.ok(most(blue, ([r, g, b]) => b > g && g > r), "blue offshore");
+  assert.ok(most(sky, ([, , , error]) => error < 0.15), "grazing rays show the reflected sky");
+  assert.ok(most(sun, ([r]) => r > 1.05), "bright solar glints at the mirror angle");
+
+  const [, , , , , laterLit, laterShade] = next;
+  assert.ok(lit.every(([, , light]) => light > 0.99), "clear of the reef shadow");
+  const moving = lit.filter(([r, , , focus], i) => {
+    const [laterR, , , laterFocus] = laterLit[i];
+    return Math.abs(focus - laterFocus) > 0.3 && (r - laterR) * (focus - laterFocus) > 0.04;
+  });
+  assert.ok(moving.length > 8, "moving ridges brighten and dim the sunlit bed");
+  assert.ok(
+    shade.every(([, , light, focus]) => light < 0.56 && focus === 0),
+    "no caustics behind the reef",
+  );
+  assert.deepEqual(laterShade, shade, "shadowed sand stays still as the ripples move");
+});

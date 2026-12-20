@@ -361,9 +361,9 @@ fn lightNet(uv: vec2f, width: f32) -> f32 {
   }
   let distances = sqrt(nearest);
   let gap = distances.y - distances.x;
-  let radius = sqrt(0.0042 + width * width);
-  let core = exp(-gap * gap / (radius * radius)) * 0.065 / radius;
-  return (0.78 * core + 0.22 * exp(-6.0 * gap)) * (1.0 - smoothstep(0.04, 0.25, width));
+  let radius = sqrt(0.003 + width * width);
+  let core = exp(-gap * gap / (radius * radius)) * 0.055 / radius;
+  return (0.71 * core + 0.29 * exp(-5.0 * gap)) * (1.0 - smoothstep(0.04, 0.25, width));
 }
 
 fn caustics(bed: vec2f, footprint: f32, light: f32) -> f32 {
@@ -372,11 +372,14 @@ fn caustics(bed: vec2f, footprint: f32, light: f32) -> f32 {
   if (direct <= 0.0 || footprint >= 0.02) { return 0.0; }
   let source = bed + sun.xz * (1.13 * depth);
   let bend = shallowRipples(source, footprint);
-  let uv = source * vec2f(10.2, 12.5) + 0.47 * bend - vec2f(0.68, 0.16) * view.frame.z;
-  let broad = lightNet(uv, 12.5 * footprint);
-  let fine = lightNet(uv * 3.4 + 0.54 * bend + 0.9 * view.frame.z, 43.0 * footprint);
-  let strength = smoothstep(-0.32, 0.31, noise(source * 6.2 - view.frame.z * 0.47, 6.2 * footprint));
-  return direct * (broad * (0.78 + 0.41 * strength) + fine * (0.54 - 0.44 * strength));
+  let uv = source * vec2f(9.1, 12.4) + 0.79 * bend - vec2f(0.68, 0.16) * view.frame.z;
+  let broad = lightNet(uv, 12.4 * footprint);
+  let fine = lightNet(uv * 3.6 + 1.4 * bend + 0.9 * view.frame.z, 45.0 * footprint);
+  let strength = detail(source * 9.4 - view.frame.z * 0.47, 9.4 * footprint);
+  let shoal = 1.0 - smoothstep(0.064, 0.104, depth + 0.028 * strength);
+  let focus = smoothstep(-0.27, 0.17, strength + bend.x * 0.44);
+  return direct * (broad * (0.38 + 0.88 * focus) * (1.0 - 0.46 * shoal)
+                 + fine * shoal * (0.76 - 0.57 * focus));
 }
 
 fn submergedSand(hit: vec3f, footprint: f32) -> vec3f {
@@ -385,7 +388,7 @@ fn submergedSand(hit: vec3f, footprint: f32) -> vec3f {
   let pigment = sand(p, footprint, 0.0);
   let ridges = sin(p.x * 69.0 + 5.0 * detail(p * 5.2, footprint * 5.2) + p.y * 24.0);
   let relief = ridges * (1.0 - smoothstep(0.004, 0.026, footprint));
-  let base = pigment * 0.68 + vec3f(0.28, 0.257, 0.147) + 0.033 * relief;
+  let base = pigment * 0.69 + vec3f(0.291, 0.231, 0.111) + 0.044 * relief;
   let focused = vec3f(0.56, 0.525, 0.45) * caustics(p, footprint, light);
   let lit = mix(pigment, base, smoothstep(0.0, 0.064, hit.z)) * light + focused;
   return throughWater(lit, hit.z);
@@ -429,11 +432,19 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     let wave = x * 1.48 + swell * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10 + riffles * 0.48;
     let crest = (1.0 - smoothstep(0.07, 0.80 + blur, abs(sin(wave * 0.5))))
               * (1.0 - smoothstep(0.4, 2.8, blur));
-    let normal = shallowNormal(p, footprint);
+    let normal = shallowNormal(p, sqrt(span.x * span.y));
     let hit = bedRay(p, ray, normal);
     let bottom = submergedSand(hit, footprint + pixel * hit.z);
     let reflection = waterReflection(ray, normal, pixel);
-    let surface = mix(bottom, reflection.rgb * light, reflection.a);
+    // At low angles a pixel spans many facets. Average the sky across
+    // them, keeping broken glints on the longer, still visible waves.
+    let rough = smoothstep(0.011, 0.052, footprint);
+    let road = exp(-pow(azimuth / (0.042 + 0.37 * abs(ray.y)), 2.0));
+    let flash = smoothstep(0.17, 0.44, chop + riffles + 0.38 * swell);
+    let haze = reflected * vec3f(0.71, 0.68, 0.81) + road * (0.11 + 1.1 * flash) * gold;
+    let sky = mix(reflection.rgb, haze, rough);
+    let fresnel = clamp(reflection.a + rough * (0.24 * riffles + 0.15 * swell), 0.0, 1.0);
+    let surface = mix(bottom, sky * light, fresnel);
     color = mix(color, surface, water);
 
     let lace = froth + riffles * 0.53 + noise(foamUV * 42.0, 42.0 * footprint) * 0.42;
@@ -441,7 +452,8 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     let rafts = 0.91 * exp(-3.5 * abs(depth)) + 0.52 * exp(-0.8 * abs(depth));
     let breaker = crest * smoothstep(0.6, 2.0, -x) * (1.0 - smoothstep(8.0, 25.0, -x));
     let bubbles = smoothstep(0.47, 0.85, lace + rafts * 0.60 + breaker * 0.68 + swell * 0.48);
-    let foam = max(rim * 0.92, water * bubbles) * (1.0 - smoothstep(0.12, 1.2, blur));
+    let breaking = smoothstep(0.26, 0.89, max(rafts, breaker));
+    let foam = max(rim * 0.92, water * bubbles * breaking) * (1.0 - smoothstep(0.12, 1.2, blur));
     let white = mix(vec3f(0.69, 0.68, 0.65), vec3f(0.99, 0.86, 0.69), 0.47 + lace * 0.67);
     color = mix(color, white * light, foam);
 
@@ -449,7 +461,11 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     // At grazing angles the longer path through haze scatters more blue away.
     let glow = exp(-1.65 * azimuth * azimuth);
     let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
-    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * glancing * max(water, foam) * light);
+    let backlit = smoothstep(0.12, 0.29, hit.z) * smoothstep(0.13, 0.28, -ray.y)
+                * (1.0 - smoothstep(0.35, 0.84, -ray.y));
+    let sunset = color * tint + vec3f(0.2, 0.014, 0.01);
+    let warm = vec3f(0.10, 0.0, 0.0) - color * vec3f(0.0, 0.15, 0.055);
+    color = mix(color, mix(color, sunset, glancing) + backlit * warm, glow * max(water, foam) * light);
   }
   let mist = 1.0 - exp(-0.0022 * length(p - vec2f(view.lens.x, view.pose.w)));
   return mix(color, atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.49, mist);
