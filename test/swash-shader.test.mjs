@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
+import { sceneShader } from "../src/scene.js";
+
+const probe = /* wgsl */ `
+@group(0) @binding(1) var<storage, read_write> values: array<vec4f>;
+
+@compute @workgroup_size(1)
+fn probe() {
+  let p = view.lens.zw + vec2f(14, 17) * 0.2;
+  let rock = view.lens.zw + vec2f(24, 17) * 0.2;
+  values[0] = sheetAt(p).flow;
+  values[1] = sheetAt(p + vec2f(0.1, 0)).flow;
+  values[2] = sheetAt(p + vec2f(0, 0.1)).flow;
+  let eye = vec3f(rock.x, 1, rock.y);
+  let ray = vec3f(0, -1, 0);
+  let distance = traceSheet(eye, ray, 1.0);
+  values[3] = vec4f(sheetAt(rock).elevation, distance,
+                    traceSheet(eye, ray, 0.25), sheetAt(vec2f(8, 0)).flow.x);
+  let bare = vec4f(0, 0, 0, -1);
+  values[4] = vec4f(strand(ray, eye + ray * distance, vec2f(0.002), bare), 1);
+}
+`;
+
+test("shore WGSL interpolates the solved field and traces water over a raised bed", async (t) => {
+  const page = await openWebGPUPage(t);
+  await page.route("http://localhost/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+  );
+  await page.goto("http://localhost/");
+  const [calm, breaking] = await page.evaluate(async (code) => {
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    const pipeline = await device.createComputePipelineAsync({
+      layout: "auto",
+      compute: { module: device.createShaderModule({ code }), entryPoint: "probe" },
+    });
+    const view = device.createBuffer({
+      size: 64,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(
+      view,
+      0,
+      new Float32Array([1920, 1080, 0.1, 1, 0, 0, 1, 0, 0, 1, -4, -3]),
+    );
+    const size = 5 * 16;
+    const output = device.createBuffer({
+      size,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    const readback = device.createBuffer({
+      size,
+      usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+    const width = 40;
+    function field(format, data) {
+      const texture = device.createTexture({
+        size: [width, width],
+        format,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      device.queue.writeTexture(
+        { texture }, data, { bytesPerRow: data.byteLength / width }, [width, width],
+      );
+      return texture.createView();
+    }
+    const bed = field("r16float", new Float16Array(width * width).fill(0.25));
+    async function sample(breaking) {
+      const data = new Float16Array(width * width * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data.set([0.25, 0, 0, breaking], i);
+      }
+      const cell = (17 * width + 14) * 4;
+      data.set([0.5, -2, 3, 0.75], cell);
+      data.set([0.25, 1, -1, 0.25], cell + 4);
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginComputePass();
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: view } },
+          { binding: 1, resource: { buffer: output } },
+          { binding: 2, resource: field("rgba16float", data) },
+          { binding: 3, resource: sampler },
+          { binding: 4, resource: bed },
+        ],
+      }));
+      pass.dispatchWorkgroups(1);
+      pass.end();
+      encoder.copyBufferToBuffer(output, 0, readback, 0, size);
+      device.queue.submit([encoder.finish()]);
+      await readback.mapAsync(GPUMapMode.READ);
+      const values = Array.from(new Float32Array(readback.getMappedRange()));
+      readback.unmap();
+      return values;
+    }
+    return [await sample(0), await sample(1)];
+  }, sceneShader + probe);
+
+  const expected = [
+    0.5, -2, 3, 0.75,
+    0.375, -0.5, 1, 0.5,
+    0.375, -1, 1.5, 0.375,
+    0.5, 0.5, -1, 0,
+  ];
+  expected.forEach((value, index) => {
+    assert.ok(Math.abs(calm[index] - value) < 0.002, `sample ${index} gave ${calm[index]}`);
+  });
+  assert.ok(breaking[17] > calm[17] + 0.2, "breaking brightens the water");
+});

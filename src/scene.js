@@ -6,10 +6,13 @@ export const sceneShader = /* wgsl */ `
 struct View {
   frame: vec4f,  // width, height, seconds, seed
   pose: vec4f,   // yaw, pitch, eye height, distance along the strand
-  lens: vec4f,   // eye x, vertical span at unit distance, padding
+  lens: vec4f,   // eye x, vertical span at unit distance, first swash cell xz
   sea: vec4f,    // wind speed, heading, light preset, quality tier
 }
 @group(0) @binding(0) var<uniform> view: View;
+@group(0) @binding(2) var swash: texture_2d<f32>;
+@group(0) @binding(3) var swashSampler: sampler;
+@group(0) @binding(4) var swashBed: texture_2d<f32>;
 
 @vertex
 fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -302,27 +305,77 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   return color;
 }
 
-fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
-  let t = view.frame.z;
+const cellSize = 0.2;
+
+struct Sheet {
+  flow: vec4f, // depth, velocity xz, breaking
+  elevation: f32,
+}
+
+fn sheetAt(p: vec2f) -> Sheet {
+  let size = vec2f(textureDimensions(swash));
+  let cell = (p - view.lens.zw) / cellSize;
+  let uv = (cell + 0.5) / size;
+  let margin = min(cell, size - 1.0 - cell);
+  let local = smoothstep(0.0, 10.0, min(margin.x, margin.y));
+  let bed = bedHeight(p);
+  let still = vec4f(max(0.0, -bed), 0, 0, 0);
+  let flow = mix(still, textureSampleLevel(swash, swashSampler, uv, 0), local);
+  let base = mix(bed, textureSampleLevel(swashBed, swashSampler, uv, 0).r, local);
+  return Sheet(flow, base + flow.x);
+}
+
+// The nearest crest can hide both a trough and a rock. Trace the local
+// patch even for rays whose still-water intersection lies beyond it.
+fn traceSheet(eye: vec3f, ray: vec3f, limit: f32) -> f32 {
+  if (eye.y > 1.3 && ray.y >= 0.0) { return -1.0; }
+  var near = max(0.0, (eye.y - 1.3) / max(0.00001, -ray.y));
+  let end = min(limit, 22.0);
+  if (near >= end) { return -1.0; }
+  let stepSize = max(0.2, (end - near) / (40.0 + 16.0 * view.sea.w));
+  for (var i = 0; i < 80; i++) {
+    var far = min(near + stepSize, end);
+    let point = eye + ray * far;
+    let sheet = sheetAt(point.xz);
+    if (sheet.flow.x > 0.001 && point.y <= sheet.elevation) {
+      for (var j = 0; j < 8; j++) {
+        let mid = (near + far) * 0.5;
+        let q = eye + ray * mid;
+        let sample = sheetAt(q.xz);
+        if (q.y <= sample.elevation && sample.flow.x > 0.001) {
+          far = mid;
+        } else {
+          near = mid;
+        }
+      }
+      return far;
+    }
+    if (far >= end) { return -1.0; }
+    near = far;
+  }
+  return -1.0;
+}
+
+// Reset each short stretch of advection while its weight is zero. Long
+// backtraces with a single local velocity would pull the lace into stripes.
+fn frothAt(p: vec2f, flow: vec2f, footprint: f32) -> f32 {
+  let phase = fract(view.frame.z * 1.6);
+  let q = p - flow * ((phase - 0.5) / 1.6);
+  let r = p - flow * ((fract(phase + 0.5) - 0.5) / 1.6);
+  return mix(detail(q * 10.0, footprint * 10.0),
+             detail(r * 10.0 + 31.0, footprint * 10.0),
+             smoothstep(0.0, 0.5, abs(phase - 0.5)));
+}
+
+fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
+  let p = point.xz;
   let footprint = max(span.x, span.y);
   let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
-  let along = abs(p.y - view.pose.w);
-  let x = p.x - 1.4 * coast + 0.00044 * along * along / (1.0 + 0.0016 * along);
-  let wash = sin(0.83 * t - 0.47 * p.y + coast * 2.0);
-  let edge = -0.26 + wash * 0.47 + 0.24 * noise(vec2f(p.y * 1.52, t * 0.4), 1.52 * span.y);
-  let foamUV = p - vec2f(wash * 0.24, 0.034 * t);
-  let froth = detail(foamUV * 6.6, 6.6 * footprint);
-  let depth = edge - x + froth * 0.10;
-  let blur = span.x + span.y * 0.25;
-  let water = smoothstep(-blur, blur, depth);
-  let deep = smoothstep(0.0, 2.8, -x);
-  let dry = smoothstep(1.0, 3.7, x + 0.34 * froth + 0.36 * coast);
-  // A second, coarser set of capillaries stays resolved at grazing angles.
-  let scales = vec2f(0.92, 1.68);
-  let riffles = detail(p * scales - vec2f(0.34 * t, 0.09 * t), span.x * 0.48 + span.y * 0.73);
+  let grain = detail(p * 6.6, 6.6 * footprint);
+  let dry = smoothstep(1.0, 3.7, p.x + 0.34 * grain - 1.04 * coast);
   let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
   let ground = sand(p, footprint, dry) + vec3f(0.124, 0.10, 0.082) * dunes * dry;
-  let bed = debris(p, ray, footprint, ground);
+  let bed = select(debris(p, ray, footprint, ground), rock.rgb, rock.w >= 0.0);
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let reflected = atmosphere(mirror);
   let glancing = pow(1.0 - abs(ray.y), 3.0);
@@ -331,35 +384,44 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
   color += gold * wet * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
 
-  if (depth > -blur - 0.08) {
-    // Projected ripples stretch into short horizontal lines towards the horizon.
-    let chop = detail(p * vec2f(2.7, 5.8) - t * vec2f(0.91, 0.74), 4.0 * footprint);
-    let facets = noise(p * vec2f(7.0, 25.0) + vec2f(chop * 1.3, -t * 1.26), 18.0 * footprint);
-    let swell = detail(p * vec2f(0.46, 0.21) - vec2f(0.41 * t, 0.0), 0.46 * footprint);
-    let wave = x * 1.48 + swell * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10 + riffles * 0.48;
-    let crest = (1.0 - smoothstep(0.07, 0.80 + blur, abs(sin(wave * 0.5))))
-              * (1.0 - smoothstep(0.4, 2.8, blur));
-    let slope = chop * 0.72 + facets * 0.49 + swell * 0.34 + riffles * 0.48
-              + 0.15 * sin(wave) * crest;
-    let dark = vec3f(0.105, 0.184, 0.197) + vec3f(0.05, 0.115, 0.093) * crest;
-    let sea = mix(dark, reflected, clamp(0.07 + 0.29 * glancing + slope * 0.63, 0.0, 0.82));
-    let shallows = mix(bed * vec3f(0.82, 0.92, 0.96), reflected, clamp(0.22 + 0.6 * glancing + slope * 0.19, 0.0, 0.9));
-    var surface = mix(shallows, sea, deep);
+  let sheet = sheetAt(p);
+  let depth = sheet.flow.x;
+  if (depth > 0.001) {
+    let velocity = sheet.flow.yz;
+    let breaker = sheet.flow.w;
+    let dx = vec2f(cellSize * 0.5, 0);
+    let east = sheetAt(p + dx);
+    let west = sheetAt(p - dx);
+    let north = sheetAt(p + dx.yx);
+    let south = sheetAt(p - dx.yx);
+    let slope = vec2f(east.elevation - west.elevation, north.elevation - south.elevation) / cellSize;
+    let gradient = vec2f(east.flow.x - west.flow.x, north.flow.x - south.flow.x) / cellSize;
+    let froth = frothAt(p, velocity, footprint);
+    let ripple = capillaries(p - velocity * 0.09, footprint);
+    let rough = 0.084 + min(0.11, 0.041 * length(velocity)) + 0.15 * breaker;
+    let tilt = slope + rough * ripple;
+    let normal = normalize(vec3f(-tilt.x, 1, -tilt.y));
+    let bounce = reflect(ray, normal);
+    let fresnel = pow(clamp(1.0 + dot(ray, normal), 0.0, 1.0), 4.0);
+    let shallows = bed * vec3f(0.82, 0.92, 0.96);
+    let deep = vec3f(0.105, 0.184, 0.197) + vec3f(0.05, 0.115, 0.093) * breaker;
+    let under = mix(shallows, deep, smoothstep(0.04, 0.38, depth));
+    var surface = mix(under, atmosphere(bounce), 0.34 + 0.51 * fresnel);
+    surface += vec3f(1.0, 0.85, 0.59) * exp(-125.0 * length(bounce - sun));
 
-    let streak = exp(-pow(azimuth / (0.045 + abs(ray.y) * 0.39), 2.0));
-    let flash = smoothstep(0.16, 0.42, slope + facets * 0.43 + riffles * 0.42);
-    surface += streak * (gold * 0.19 + vec3f(1.0, 0.85, 0.59) * flash * 1.3)
-             * exp(-3.6 * abs(ray.y + sun.y));
+    // Approximate distance to the advancing or receding wet/dry contour.
+    let edge = (depth - 0.004) / max(0.045, length(gradient)) + 0.057 * froth;
+    let blur = min(0.05, footprint);
+    let water = smoothstep(-0.006 - blur, 0.006 + blur, edge);
+    let rim = 1.0 - smoothstep(0.011, 0.036 + blur, edge);
+    let runoff = smoothstep(0.27, 0.85, length(slope)) * smoothstep(0.25, 1.1, length(velocity));
+    let lace = froth + 0.32 * ripple.y + noise(p * 95.0, footprint * 95.0) * 0.24;
+    let rafts = exp(-3.5 * max(0.0, edge));
+    let bubbles = smoothstep(0.32, 0.59, lace + rafts * 0.69 + breaker * 0.86 + runoff * 0.54);
+    let foam = max(rim, bubbles) * (1.0 - smoothstep(0.3, 1.5, footprint));
+    let white = vec3f(0.84, 0.86, 0.92) + 0.16 * lace + 0.11 * dot(normal, sun);
+    surface = mix(surface, white, foam);
     color = mix(color, surface, water);
-
-    let lace = froth + riffles * 0.53 + noise(foamUV * 42.0, 42.0 * footprint) * 0.42;
-    let rim = 1.0 - smoothstep(0.007, 0.04 + blur, abs(depth));
-    let rafts = 0.91 * exp(-3.5 * abs(depth)) + 0.52 * exp(-0.8 * abs(depth));
-    let breaker = crest * smoothstep(0.6, 2.0, -x) * (1.0 - smoothstep(8.0, 25.0, -x));
-    let bubbles = smoothstep(0.47, 0.85, lace + rafts * 0.60 + breaker * 0.68 + swell * 0.48);
-    let foam = max(rim * 0.92, water * bubbles) * (1.0 - smoothstep(0.12, 1.2, blur));
-    let white = mix(vec3f(0.69, 0.68, 0.65), vec3f(0.99, 0.86, 0.69), 0.47 + lace * 0.67);
-    color = mix(color, white, foam);
 
     // A broad reflection of the sunset surrounds the narrow specular streak.
     // At grazing angles the longer path through haze scatters more blue away.
@@ -367,8 +429,7 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
     color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * max(water, foam));
   }
-  let receiver = vec3f(p.x, max(0.0, bedHeight(p)), p.y);
-  color *= rockLight(receiver, footprint);
+  color *= rockLight(point, footprint);
   let mist = 1.0 - exp(-0.0022 * length(p - vec2f(view.lens.x, view.pose.w)));
   return mix(color, atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.49, mist);
 }
@@ -386,9 +447,12 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let ray = normalize(right * uv.x + forward * (cos(pitch) - uv.y * sin(pitch))
                     + up * (sin(pitch) + uv.y * cos(pitch)));
 
-  // The visible surface is the higher of the sloping bed and sea level.
   // Compute footprints before branching so derivatives see the entire quad.
-  let eye = vec3f(view.lens.x, view.pose.zw);
+  var eye = vec3f(view.lens.x, view.pose.zw);
+  // Keep the crouched lens above an overtopping crest.
+  if (view.sea.z == 0.0 && eye.y < 0.5) {
+    eye.y = max(eye.y, sheetAt(eye.xz).elevation + 0.035);
+  }
   let down = bedHeight(ray.xz) - ray.y;
   let toBed = (eye.y - bedHeight(eye.xz)) / max(0.000001, down);
   let toSea = eye.y / max(0.000001, -ray.y);
@@ -403,19 +467,29 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       color = offshoreSky(ray, pixel);
     }
   } else {
-    let hit = rockHit(eye, ray, limit, pixel);
-    color = hit.rgb;
-    if (hit.w < 0.0) {
-      if (down > 0.0 || ray.y < 0.0) {
-        let offshore = smoothstep(8.0, 16.0, -p.x);
-        if (offshore < 1.0) { color = strand(ray, p, span, pixel); }
+    let water = traceSheet(eye, ray, toBed);
+    let hit = rockHit(eye, ray, toBed, pixel);
+    // A trough may expose sand seaward of the still-water line.
+    let fallback = select(limit, toBed, limit < 22.0);
+    let distance = select(fallback, water, water >= 0.0);
+    let point = eye + distance * ray;
+    if (hit.w >= 0.0 && hit.w < distance) {
+      color = hit.rgb;
+    } else {
+      if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
+        let offshore = smoothstep(8.0, 16.0, -point.x) * smoothstep(0.0, 0.03, -ray.y);
+        if (offshore < 1.0) {
+          let width = pixel * distance / max(0.08, abs(ray.y));
+          let area = select(span, vec2f(width), water >= 0.0);
+          color = strand(ray, point, area, hit);
+        }
         if (offshore > 0.0) {
           color = mix(color, seaSurface(ray, toSea, pixel), offshore);
         }
       } else {
         color = skyLight(ray, pixel);
       }
-      let distant = smoothstep(21.0, 42.0, limit);
+      let distant = smoothstep(21.0, 42.0, distance);
       if (distant > 0.0) {
         color = mix(color, headlands(ray, pixel, color), distant);
       }
