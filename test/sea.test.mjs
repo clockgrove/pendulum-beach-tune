@@ -21,6 +21,7 @@ async function openSea(t) {
       "/src/main.js",
       "/src/rocks.js",
       "/src/scene.js",
+      "/src/swash.js",
       "/src/terrain.js",
       "/src/quality.js",
     ];

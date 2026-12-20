@@ -15,6 +15,7 @@ async function openBeach(t) {
     "src/quality.js",
     "src/rocks.js",
     "src/scene.js",
+    "src/swash.js",
     "src/terrain.js",
   ]) {
     files.set("/" + path, readFileSync(new URL("../" + path, import.meta.url)));

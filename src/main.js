@@ -1,6 +1,7 @@
 import { detailCamera } from "./debris.js";
 import { colonyCamera, wetCamera } from "./rocks.js";
 import { bedHeight, dryCamera } from "./terrain.js";
+import { createSwash } from "./swash.js";
 import { sceneShader } from "./scene.js";
 import {
   QualityController,
@@ -174,11 +175,49 @@ async function renderer(device) {
     size: values.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
+  const simulation = createSwash({ wind, direction, seed });
+  let seconds = frozen ? time : 0;
+  let cameraZ = pose.z;
+  const field = simulation.frame(seconds, cameraZ);
+  const size = [field.width, field.height];
+  function texture(format) {
+    return device.createTexture({
+      size,
+      format,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+  }
+  const flow = texture("rgba16float");
+  const terrain = texture("r16float");
+  const water = new Float16Array(field.data.length);
+  const bed = new Float16Array(field.bed.length);
+  function upload() {
+    water.set(field.data);
+    for (let i = 0; i < bed.length; i++) {
+      // Dry rock peaks would lift adjacent water during bilinear filtering.
+      bed[i] = field.data[4 * i] < 0.001
+        ? bedHeight(
+            field.x + (i % field.width) * field.spacing,
+            field.z + Math.floor(i / field.width) * field.spacing,
+          )
+        : field.bed[i];
+    }
+    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
+    device.queue.writeTexture({ texture: terrain }, bed, { bytesPerRow: field.width * 2 }, size);
+  }
+  upload();
+  window.beachSwash = field;
+  const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
-    entries: [{ binding: 0, resource: { buffer } }],
+    entries: [
+      { binding: 0, resource: { buffer } },
+      { binding: 2, resource: flow.createView() },
+      { binding: 3, resource: sampler },
+      { binding: 4, resource: terrain.createView() },
+    ],
   });
-  return (seconds, tier, timestampWrites) => {
+  return (nextTime, tier, timestampWrites) => {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     const factor = Math.min(
@@ -190,6 +229,12 @@ async function renderer(device) {
     if (!dirty && frozen && canvas.width === w && canvas.height === h) return;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
+    if (nextTime !== seconds || pose.z !== cameraZ) {
+      seconds = nextTime;
+      cameraZ = pose.z;
+      simulation.frame(seconds, cameraZ);
+      upload();
+    }
     values.set([
       w,
       h,
@@ -201,8 +246,8 @@ async function renderer(device) {
       pose.z,
       pose.x,
       pose.scale,
-      0,
-      0,
+      field.x,
+      field.z,
       wind,
       direction,
       preset,
@@ -400,14 +445,16 @@ async function start() {
     }
   }
 
-  const startTime = performance.now();
+  let elapsed = 0;
   async function frame(now) {
     if (!running) return;
     try {
       const ms = now - previous;
       previous = now;
       if (ms > 0) {
-        updateCamera(Math.min(ms, 100) / 1000);
+        const dt = Math.min(ms, 100) / 1000;
+        updateCamera(dt);
+        elapsed += dt;
         if (!frozen) {
           const before = controller.tier;
           const average = controller.sample(ms);
@@ -418,13 +465,12 @@ async function start() {
             const display = await displayPeriod();
             if (!running) return;
             if (controller.recalibrate(display.targetMs)) updateStats();
-            now = display.now;
             previous = undefined;
           }
         }
       }
       if (frozen && !window.beachReady) await drawAndWait();
-      else draw(frozen ? time : (now - startTime) / 1000, controller.tier);
+      else draw(frozen ? time : elapsed, controller.tier);
       requestAnimationFrame(frame);
     } catch (error) {
       stop(error);
