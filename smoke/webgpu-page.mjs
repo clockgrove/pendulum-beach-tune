@@ -1,5 +1,29 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+
+export const sceneFiles = new Map(
+  [
+    "/index.html",
+    "/style.css",
+    "/src/main.js",
+    "/src/scene.js",
+    "/src/quality.js",
+  ].map((path) => [path, fileURLToPath(new URL(".." + path, import.meta.url))]),
+);
+
+export async function openScenePage(t, viewport) {
+  const page = await openWebGPUPage(t, {
+    baseURL: "http://127.0.0.1",
+    viewport,
+  });
+  await page.route("**/*", (route) => {
+    const { pathname } = new URL(route.request().url());
+    const path = sceneFiles.get(pathname);
+    return path ? route.fulfill({ path }) : route.abort();
+  });
+  return page;
+}
 
 export async function openWebGPUPage(t, options) {
   const browser = await chromium.launch({

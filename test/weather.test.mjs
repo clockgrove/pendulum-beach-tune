@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
+import { openScenePage } from "../smoke/webgpu-page.mjs";
 
 const width = 320;
 const height = 180;
@@ -15,12 +14,12 @@ function difference(a, b) {
   return mean(a.map((value, i) => Math.abs(value - b[i])));
 }
 
-async function frame(page) {
+async function sampleFrame(page) {
   await page.waitForFunction(() => window.beachReady);
   const png = await page.screenshot({ style: "#controls { display: none }" });
   const rgb = await sharp(png).removeAlpha().raw().toBuffer();
 
-  function region(left, top, right, bottom) {
+  return function region(left, top, right, bottom) {
     const light = [];
     const chroma = [];
     for (let y = top; y < bottom; y++) {
@@ -36,8 +35,11 @@ async function frame(page) {
     const brightness = mean(light);
     const contrast = Math.sqrt(mean(light.map((v) => (v - brightness) ** 2)));
     return { light, brightness, contrast, chroma: mean(chroma) };
-  }
+  };
+}
 
+async function frame(page) {
+  const region = await sampleFrame(page);
   // The default view looks along the shore. Stay clear of the horizon and swash.
   const core = region(0, 45, width, 70).light;
   return {
@@ -49,24 +51,7 @@ async function frame(page) {
 }
 
 test("Wind moves cloud shadows", { timeout: 60_000 }, async (t) => {
-  const page = await openWebGPUPage(t, {
-    baseURL: "http://127.0.0.1",
-    viewport: { width, height },
-  });
-  await page.route("**/*", (route) => {
-    const { pathname } = new URL(route.request().url());
-    const files = [
-      "/index.html",
-      "/style.css",
-      "/src/main.js",
-      "/src/scene.js",
-      "/src/quality.js",
-    ];
-    if (!files.includes(pathname)) return route.abort();
-    return route.fulfill({
-      path: fileURLToPath(new URL(".." + pathname, import.meta.url)),
-    });
-  });
+  const page = await openScenePage(t, { width, height });
 
   async function open(time) {
     await page.goto("/index.html?seed=1&t=" + time);
@@ -161,3 +146,46 @@ test("Wind moves cloud shadows", { timeout: 60_000 }, async (t) => {
     );
   }
 });
+
+test(
+  "Wind roughens and animates the aerial sea",
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await openScenePage(t, { width, height: 360 });
+    const sampleWidth = 160;
+    async function water(wind, time) {
+      await page.goto(
+        `/index.html?view=cloud-shadows&clouds=clear&wind=${wind}&t=${time}`,
+      );
+      const region = await sampleFrame(page);
+      return region(80, 210, 80 + sampleWidth, 330).light;
+    }
+
+    // Compare rows two pixels apart, one texel on the software adapter.
+    const roughness = (light) =>
+      difference(light.slice(2 * sampleWidth), light.slice(0, -2 * sampleWidth));
+    const calm = await water(0, 12);
+    const windy = await water(24, 12);
+    assert.ok(roughness(windy) > roughness(calm), "wind roughens the reflection");
+    assert.ok(difference(windy, await water(24, 18)) > 1, "ripples move");
+  },
+);
+
+test(
+  "Offshore views retain cloud cover and accept overrides",
+  { timeout: 60_000 },
+  async (t) => {
+    const page = await openScenePage(t, { width, height });
+    async function sky(view, query, expected) {
+      await page.goto(`/index.html?view=${view}&t=12${query}`);
+      const region = await sampleFrame(page);
+      assert.equal(await page.getByLabel("Clouds").inputValue(), expected, view);
+      return region(0, 0, width, 44).light;
+    }
+    for (const view of ["sea", "golden-swell", "open-sea-glitter"]) {
+      const cloudy = await sky(view, "", "scattered");
+      const clear = await sky(view, "&clouds=clear", "clear");
+      assert.ok(difference(cloudy, clear) > 1, view + " has visible clouds");
+    }
+  },
+);
