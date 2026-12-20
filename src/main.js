@@ -34,8 +34,14 @@ function seedValue(text) {
 const seed = seedValue(params.get("seed") ?? "1");
 const offshore = -Math.PI / 2;
 const studies = new Map([
-  ["golden-swell", { preset: 1, yaw: offshore, pitch: -0.067 }],
-  ["open-sea-glitter", { preset: 2, yaw: offshore, pitch: -0.162 }],
+  [
+    "golden-swell",
+    { preset: 1, yaw: offshore, pitch: -0.067, clouds: "scattered" },
+  ],
+  [
+    "open-sea-glitter",
+    { preset: 2, yaw: offshore, pitch: -0.162, clouds: "scattered" },
+  ],
   [
     "cloud-shadows",
     { preset: 3, yaw: offshore, pitch: -0.74, height: 480, clouds: "scattered" },

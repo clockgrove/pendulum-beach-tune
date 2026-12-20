@@ -25,8 +25,11 @@ These views set the camera and initial weather. Explicit weather parameters over
 ## Open sea
 
 Open `/index.html?view=sea&wind=7&direction=0` to face the swell. The same view is available as
-`view=golden-swell`. Try `view=open-sea-glitter` for the lower gaze toward the glitter. Omit `view` to
-start looking along the beach. Wind speed is in metres per second, clamped to 0–30. Try 2 for calm,
+`view=golden-swell`. Try `view=open-sea-glitter` for the lower gaze toward the glitter. Both
+offshore views start with scattered clouds. Add `&clouds=clear` or `&clouds=overcast` to change
+the sky. Omit `view` to start looking along the beach.
+
+Wind speed is in metres per second, clamped to 0–30. Try 2 for calm,
 7 for moderate (the default) and 15 for rough water. Direction is the angle of travel in degrees
 from +X toward +Z, with 0 (shoreward) the default.
 

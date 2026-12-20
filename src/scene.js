@@ -67,8 +67,14 @@ fn dusk(color: vec3f, ambient: vec3f) -> vec3f {
   return mix(color, ambient + 0.21 * color + vec3f(0.22 * luma), view.weather.x);
 }
 
+fn offshoreStudy() -> bool {
+  return view.sea.z == 1.0 || view.sea.z == 2.0;
+}
+
 fn cloudPoint(p: vec2f) -> vec2f {
-  return (p - view.weather.zw) / 136.0 + vec2f(9.745, -16.902);
+  // The offshore cameras look through a break in the marine layer toward the sun.
+  let offset = select(vec2f(9.745, -16.902), vec2f(-18.0, 10.0), offshoreStudy());
+  return (p - view.weather.zw) / 136.0 + offset;
 }
 
 fn density(q: vec2f, width: f32) -> f32 {
@@ -409,7 +415,10 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32, direct: f32) -> vec3f {
     color += vec3f(1.0, 0.74, 0.35) * spark * 1.86;
   }
   var water = mix(diffuse * 0.73, color, direct);
-  if (view.weather.y == 1.0) {
+  if (view.weather.y == 1.0 && offshoreStudy()) {
+    // Offshore water already fades into its own horizon above.
+    water = mix(water, color, haze);
+  } else if (view.weather.y == 1.0) {
     // Haze scatters light into distant shadows and softens the sunlit water beyond.
     let mist = 1.0 - exp(-distance * 0.018);
     let horizonLight = atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.54;
@@ -518,7 +527,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       color = mix(color, seaSurface(ray, distanceToBed, pixel, direct), offshore);
     }
   } else {
-    if (view.sea.z == 1.0 || view.sea.z == 2.0) {
+    if (offshoreStudy()) {
       color = offshoreSky(ray, pixel);
     } else {
       color = skyLight(ray, pixel);
