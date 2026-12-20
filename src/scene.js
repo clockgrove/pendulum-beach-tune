@@ -657,7 +657,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   // the warmer grains show through the thin film between waves.
   let specks = noise(p * 380.0, footprint * 380.0);
   let grains = vec3f(0.572, 0.512, 0.467) + (bed.g - ground.g) * 0.46 + grit * 0.045 + specks * 0.16;
-  let cloudy = mix(sandGrey, grains, smoothstep(0.16, 0.65, -ray.y));
+  let cloudy = mix(sandGrey, grains, (1.0 - dry) * smoothstep(0.16, 0.65, -ray.y));
   let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92) * fill, cloudy, view.weather.y == 2.0);
   let sandLight = mix(ambient, bed, direct);
   var color = mix(sandLight, reflected, wet);
