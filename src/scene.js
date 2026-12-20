@@ -678,6 +678,11 @@ fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f
   return mix(dark, reflection, gloss * (0.08 + 0.84 * grazing));
 }
 
+fn rockColor(stone: vec3f, direct: f32) -> vec3f {
+  let shade = stone.g * vec3f(0.66, 0.75, 0.8);
+  return mix(shade, stone, direct);
+}
+
 fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let pixel = pixelSize();
   let p = point.xz;
@@ -699,7 +704,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let aboveBed = max(0.0, point.y - bedHeight(p));
   let toBed = aboveBed / max(0.23, bedHeight(ray.xz) - ray.y);
   let scatter = debris(p + ray.xz * toBed, ray, footprint, ground, direct);
-  let bed = select(scatter.color, rock.rgb, rock.w >= 0.0);
+  let bed = scatter.color;
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
   let reflected = mix(diffuse, atmosphere(mirror), direct);
@@ -725,7 +730,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let gloss = smoothstep(0.16, 0.57, wet);
   let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, gloss, saturation);
   // Raised debris keeps its own finish above the film.
-  let relief = select(scatter.coverage, 1.0, rock.w >= 0.0);
+  let relief = scatter.coverage;
   let polish = (1.0 - dry) * (0.13 + 0.69 * glancing);
   var color = mix(film, mix(sandLight, reflected, polish) * light, relief);
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
@@ -784,20 +789,23 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let facet = normalize(rippleNormal - rippleNormal.y * vec3f(tilt.x, 0, tilt.y));
     let hit = bedRay(p, ray, facet, depth);
     var bottom = sandLight * light;
-    if (view.weather.y == 2.0 && rock.w < 0.0) {
+    if (view.weather.y == 2.0) {
       // Saturation darkens the sand beneath the sheet before the longer
       // refracted path through deeper water starts filtering the light.
       let relief = (bed.g - ground.g) * 0.38 + specks * 0.075;
       let saturated = vec3f(0.447, 0.41, 0.36) + relief + 0.28 * dot(facet.xz, ray.xz);
       bottom = mix(bottom, saturated * light, smoothstep(0.0, 0.027, depth));
     }
-    if (rock.w >= 0.0) {
-      // A grazing camera ray can run much farther than the refracted ray.
-      let path = clamp(rock.w - length(point - eye()), 0.0, hit.z);
-      bottom = throughWater(bottom, path);
-    } else if (depth > 0.04) {
+    if (depth > 0.04) {
       let submerged = submergedSand(hit, footprint + pixel * hit.z, direct);
       bottom = mix(bottom, submerged, smoothstep(0.04, 0.08, depth));
+    }
+    // The unrefracted ray is a useful proxy only close to the surface.
+    // By the refracted bed, its rock silhouette must give way to sand.
+    if (rock.w >= 0.0 && hit.z > 0.0) {
+      let path = clamp(rock.w - length(point - eye()), 0.0, hit.z);
+      let stone = throughWater(rockColor(rock.rgb, direct) * light, path);
+      bottom = mix(stone, bottom, smoothstep(0.0, hit.z, path));
     }
     let reflection = waterReflection(ray, facet, pixel);
     // At low angles a pixel spans many facets. Average the sky across
@@ -985,8 +993,7 @@ fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   if (wash < 1.0) {
     let rock = eye + ray * hit.w;
     let direct = sunlight(rock.xz, rock.y, pixel * hit.w);
-    let shade = hit.g * vec3f(0.66, 0.75, 0.8);
-    let stone = dusk(mix(shade, hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
+    let stone = dusk(rockColor(hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
     color = mix(stone, color, wash);
   }
   return dithered(pos.xy, color);
