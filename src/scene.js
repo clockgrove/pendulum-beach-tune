@@ -731,7 +731,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
     let backlit = smoothstep(0.12, 0.29, hit.z) * smoothstep(0.13, 0.28, -ray.y)
                 * (1.0 - smoothstep(0.35, 0.84, -ray.y));
-    let sunset = color * tint + vec3f(0.2, 0.014, 0.01);
+    let sunset = color * tint + vec3f(0.14, 0.014, 0.01);
     let warm = vec3f(0.10, 0.0, 0.0) - color * vec3f(0.0, 0.15, 0.055);
     color = mix(color, mix(color, sunset, glancing) + backlit * warm, direct * glow * water * light);
   }
