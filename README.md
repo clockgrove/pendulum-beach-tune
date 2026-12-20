@@ -6,6 +6,15 @@ It is built by [Pendulum](https://github.com/clockgrove/pendulum), which turns G
 requests with a coding agent. Each part of the scene is an Objective issue; follow the closed ones to see how it was
 made.
 
+## Shallow water
+
+Compare these views at 1920×1080 after `window.beachReady` becomes true.
+
+- Look down from 0.24 m above the water at `/index.html?study=caustics&t=12&seed=1&tier=high`.
+- Look along the shore at `/index.html?t=12&seed=1&tier=high`.
+
+Remove `t=12` to watch the light move across the sand. Press C to stand or crouch.
+
 ## Open sea
 
 Open `/index.html?view=sea&wind=7&direction=0` to face the swell. The same view is available as

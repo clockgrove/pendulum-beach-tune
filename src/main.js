@@ -37,8 +37,19 @@ function seedValue(text) {
 const seed = seedValue(params.get("seed") ?? "1");
 const wind = Math.max(0, Math.min(30, numberParam("wind", 7)));
 const direction = ((numberParam("direction", 0) % 360) * Math.PI) / 180;
+const standingHeight = 1.65;
+const causticsCamera = {
+  x: -1.55,
+  y: standingHeight,
+  z: 8,
+  yaw: -Math.PI / 2,
+  pitch: -1.25,
+  scale: 1.5,
+  crouched: true,
+};
 const studies = new Map([
   ["barnacles", colonyCamera],
+  ["caustics", causticsCamera],
   ["dry-sand-ripples", dryCamera],
   ["shore-detail", detailCamera],
   ["wet-rocks", wetCamera],
@@ -49,7 +60,7 @@ const swell = view === "sea" || view === "golden-swell";
 const preset = view === "open-sea-glitter" ? 2 : swell ? 1 : 0;
 const camera = study ?? {
   x: 0,
-  y: 1.65,
+  y: standingHeight,
   z: 0,
   yaw: preset ? -Math.PI / 2 : 0,
   pitch: [-0.1, -0.067, -0.162][preset],
@@ -59,6 +70,14 @@ const pose = { ...camera };
 let dirty = true;
 let running = true;
 window.beachReady = false;
+
+function setCrouched(low) {
+  pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
+  crouch.setAttribute("aria-pressed", String(low));
+  crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
+  dirty = true;
+}
+if (camera.crouched) setCrouched(true);
 
 function look(dx, dy) {
   pose.yaw += dx;
@@ -108,13 +127,7 @@ function bindCamera() {
     };
   }
 
-  crouch.onclick = () => {
-    const low = pose.y === camera.y;
-    pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
-    crouch.setAttribute("aria-pressed", String(low));
-    crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
-    dirty = true;
-  };
+  crouch.onclick = () => setCrouched(pose.y === camera.y);
 
   window.onkeydown = (event) => {
     if (

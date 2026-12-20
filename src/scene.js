@@ -302,6 +302,95 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32) -> vec3f {
   return color;
 }
 
+// The same travelling ripples tilt the view through the surface and
+// bend the projected ridges of light on the bottom.
+fn shallowRipples(p: vec2f, footprint: f32) -> vec2f {
+  let q = p * vec2f(11.0, 15.0) - vec2f(1.7, 0.63) * view.frame.z;
+  let r = mat2x2f(1.8, 1.37, -1.37, 1.8) * q + vec2f(0.4, 2.1) * view.frame.z;
+  return vec2f(noise(q, 15.0 * footprint), noise(q + 41.3, 15.0 * footprint))
+       + 0.34 * vec2f(noise(r, 34.0 * footprint), noise(r - 18.2, 34.0 * footprint));
+}
+
+fn shallowNormal(p: vec2f, footprint: f32) -> vec3f {
+  let swell = p * vec2f(2.7, 5.8) - view.frame.z * vec2f(0.91, 0.74);
+  let tilt = 0.18 * vec2f(detail(swell, 5.8 * footprint), detail(swell + 17.0, 5.8 * footprint))
+           + 0.13 * shallowRipples(p, footprint);
+  return normalize(vec3f(-tilt.x, 1.0, -tilt.y));
+}
+
+// Return bed coordinates and the length of the submerged ray. The wash
+// above still water is a thin film directly on the exposed slope.
+fn bedRay(p: vec2f, ray: vec3f, normal: vec3f) -> vec3f {
+  let direction = refract(ray, normal, 1.0 / 1.333);
+  let path = max(0.0, -bedHeight(p)) / (bedHeight(direction.xz) - direction.y);
+  return vec3f(p + direction.xz * path, path);
+}
+
+fn throughWater(bed: vec3f, path: f32) -> vec3f {
+  let green = vec3f(0.093, 0.34, 0.271);
+  let blue = vec3f(0.035, 0.205, 0.342);
+  let scattered = mix(green, blue, smoothstep(0.33, 1.02, path));
+  let transmission = exp(-3.1 * path * smoothstep(0.0, 0.32, path));
+  return mix(scattered, bed, transmission);
+}
+
+fn waterReflection(ray: vec3f, normal: vec3f, pixel: f32) -> vec4f {
+  let reflected = reflect(ray, normal);
+  let glancing = clamp(1.0 + dot(ray, normal), 0.0, 1.0);
+  let fresnel = 0.0204 + 0.9796 * pow(glancing, 5.0);
+  let disc = exp(-1500.0 * dot(reflected - sun, reflected - sun));
+  return vec4f(skyLight(reflected, pixel) + vec3f(2.0, 1.6, 0.95) * disc, fresnel);
+}
+
+// Approximate the folds of focused sunlight by the gaps between the two
+// nearest moving wave centres. A sharp core sits inside a broader halo.
+fn lightNet(uv: vec2f, width: f32) -> f32 {
+  if (width >= 0.25) { return 0.0; }
+  let cell = vec2i(floor(uv));
+  let local = fract(uv) - 0.5;
+  var nearest = vec2f(4.0);
+  for (var y = -1; y <= 1; y++) {
+    for (var x = -1; x <= 1; x++) {
+      let offset = vec2i(x, y);
+      let id = cell + offset;
+      let phase = 6.283185 * vec2f(hash(id), hash(id + vec2i(41, 9)));
+      let centre = vec2f(offset) + 0.36 * sin(phase + vec2f(1.43, 1.77) * view.frame.z);
+      let d = dot(centre - local, centre - local);
+      nearest = vec2f(min(nearest.x, d), min(nearest.y, max(nearest.x, d)));
+    }
+  }
+  let distances = sqrt(nearest);
+  let gap = distances.y - distances.x;
+  let radius = sqrt(0.0042 + width * width);
+  let core = exp(-gap * gap / (radius * radius)) * 0.065 / radius;
+  return (0.78 * core + 0.22 * exp(-6.0 * gap)) * (1.0 - smoothstep(0.04, 0.25, width));
+}
+
+fn caustics(bed: vec2f, footprint: f32, light: f32) -> f32 {
+  let depth = max(0.0, -bedHeight(bed));
+  let direct = smoothstep(0.55, 1.0, light) * smoothstep(0.0, 0.055, depth);
+  if (direct <= 0.0 || footprint >= 0.02) { return 0.0; }
+  let source = bed + sun.xz * (1.13 * depth);
+  let bend = shallowRipples(source, footprint);
+  let uv = source * vec2f(10.2, 12.5) + 0.47 * bend - vec2f(0.68, 0.16) * view.frame.z;
+  let broad = lightNet(uv, 12.5 * footprint);
+  let fine = lightNet(uv * 3.4 + 0.54 * bend + 0.9 * view.frame.z, 43.0 * footprint);
+  let strength = smoothstep(-0.32, 0.31, noise(source * 6.2 - view.frame.z * 0.47, 6.2 * footprint));
+  return direct * (broad * (0.78 + 0.41 * strength) + fine * (0.54 - 0.44 * strength));
+}
+
+fn submergedSand(hit: vec3f, footprint: f32) -> vec3f {
+  let p = hit.xy;
+  let light = rockLight(vec3f(p.x, bedHeight(p), p.y), footprint);
+  let pigment = sand(p, footprint, 0.0);
+  let ridges = sin(p.x * 69.0 + 5.0 * detail(p * 5.2, footprint * 5.2) + p.y * 24.0);
+  let relief = ridges * (1.0 - smoothstep(0.004, 0.026, footprint));
+  let base = pigment * 0.68 + vec3f(0.28, 0.257, 0.147) + 0.033 * relief;
+  let focused = vec3f(0.56, 0.525, 0.45) * caustics(p, footprint, light);
+  let lit = mix(pigment, base, smoothstep(0.0, 0.064, hit.z)) * light + focused;
+  return throughWater(lit, hit.z);
+}
+
 fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
   let t = view.frame.z;
   let footprint = max(span.x, span.y);
@@ -315,7 +404,6 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
   let depth = edge - x + froth * 0.10;
   let blur = span.x + span.y * 0.25;
   let water = smoothstep(-blur, blur, depth);
-  let deep = smoothstep(0.0, 2.8, -x);
   let dry = smoothstep(1.0, 3.7, x + 0.34 * froth + 0.36 * coast);
   // A second, coarser set of capillaries stays resolved at grazing angles.
   let scales = vec2f(0.92, 1.68);
@@ -331,25 +419,21 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
   color += gold * wet * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
 
+  let receiver = vec3f(p.x, max(0.0, bedHeight(p)), p.y);
+  let light = rockLight(receiver, footprint);
+  color *= light;
   if (depth > -blur - 0.08) {
     // Projected ripples stretch into short horizontal lines towards the horizon.
     let chop = detail(p * vec2f(2.7, 5.8) - t * vec2f(0.91, 0.74), 4.0 * footprint);
-    let facets = noise(p * vec2f(7.0, 25.0) + vec2f(chop * 1.3, -t * 1.26), 18.0 * footprint);
     let swell = detail(p * vec2f(0.46, 0.21) - vec2f(0.41 * t, 0.0), 0.46 * footprint);
     let wave = x * 1.48 + swell * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10 + riffles * 0.48;
     let crest = (1.0 - smoothstep(0.07, 0.80 + blur, abs(sin(wave * 0.5))))
               * (1.0 - smoothstep(0.4, 2.8, blur));
-    let slope = chop * 0.72 + facets * 0.49 + swell * 0.34 + riffles * 0.48
-              + 0.15 * sin(wave) * crest;
-    let dark = vec3f(0.105, 0.184, 0.197) + vec3f(0.05, 0.115, 0.093) * crest;
-    let sea = mix(dark, reflected, clamp(0.07 + 0.29 * glancing + slope * 0.63, 0.0, 0.82));
-    let shallows = mix(bed * vec3f(0.82, 0.92, 0.96), reflected, clamp(0.22 + 0.6 * glancing + slope * 0.19, 0.0, 0.9));
-    var surface = mix(shallows, sea, deep);
-
-    let streak = exp(-pow(azimuth / (0.045 + abs(ray.y) * 0.39), 2.0));
-    let flash = smoothstep(0.16, 0.42, slope + facets * 0.43 + riffles * 0.42);
-    surface += streak * (gold * 0.19 + vec3f(1.0, 0.85, 0.59) * flash * 1.3)
-             * exp(-3.6 * abs(ray.y + sun.y));
+    let normal = shallowNormal(p, footprint);
+    let hit = bedRay(p, ray, normal);
+    let bottom = submergedSand(hit, footprint + pixel * hit.z);
+    let reflection = waterReflection(ray, normal, pixel);
+    let surface = mix(bottom, reflection.rgb * light, reflection.a);
     color = mix(color, surface, water);
 
     let lace = froth + riffles * 0.53 + noise(foamUV * 42.0, 42.0 * footprint) * 0.42;
@@ -359,16 +443,14 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
     let bubbles = smoothstep(0.47, 0.85, lace + rafts * 0.60 + breaker * 0.68 + swell * 0.48);
     let foam = max(rim * 0.92, water * bubbles) * (1.0 - smoothstep(0.12, 1.2, blur));
     let white = mix(vec3f(0.69, 0.68, 0.65), vec3f(0.99, 0.86, 0.69), 0.47 + lace * 0.67);
-    color = mix(color, white, foam);
+    color = mix(color, white * light, foam);
 
     // A broad reflection of the sunset surrounds the narrow specular streak.
     // At grazing angles the longer path through haze scatters more blue away.
     let glow = exp(-1.65 * azimuth * azimuth);
     let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
-    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * max(water, foam));
+    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * glancing * max(water, foam) * light);
   }
-  let receiver = vec3f(p.x, max(0.0, bedHeight(p)), p.y);
-  color *= rockLight(receiver, footprint);
   let mist = 1.0 - exp(-0.0022 * length(p - vec2f(view.lens.x, view.pose.w)));
   return mix(color, atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.49, mist);
 }
