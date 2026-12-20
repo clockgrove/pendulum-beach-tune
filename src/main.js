@@ -57,6 +57,7 @@ const camera = study ?? {
   scale: 0.96,
 };
 const pose = { ...camera };
+let crouched = false;
 let dirty = true;
 let running = true;
 window.beachReady = false;
@@ -110,10 +111,10 @@ function bindCamera() {
   }
 
   crouch.onclick = () => {
-    const low = pose.y === camera.y;
-    pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
-    crouch.setAttribute("aria-pressed", String(low));
-    crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
+    crouched = !crouched;
+    pose.y = crouched ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
+    crouch.setAttribute("aria-pressed", String(crouched));
+    crouch.querySelector("span").textContent = crouched ? "Stand" : "Crouch";
     dirty = true;
   };
 
@@ -250,7 +251,7 @@ async function renderer(device) {
       field.z,
       wind,
       direction,
-      preset,
+      preset === 0 && crouched ? -1 : preset,
       tiers.indexOf(tier),
     ]);
     device.queue.writeBuffer(buffer, 0, values);
@@ -445,16 +446,14 @@ async function start() {
     }
   }
 
-  let elapsed = 0;
+  const startTime = performance.now();
   async function frame(now) {
     if (!running) return;
     try {
       const ms = now - previous;
       previous = now;
       if (ms > 0) {
-        const dt = Math.min(ms, 100) / 1000;
-        updateCamera(dt);
-        elapsed += dt;
+        updateCamera(Math.min(ms, 100) / 1000);
         if (!frozen) {
           const before = controller.tier;
           const average = controller.sample(ms);
@@ -465,12 +464,13 @@ async function start() {
             const display = await displayPeriod();
             if (!running) return;
             if (controller.recalibrate(display.targetMs)) updateStats();
+            now = display.now;
             previous = undefined;
           }
         }
       }
       if (frozen && !window.beachReady) await drawAndWait();
-      else draw(frozen ? time : elapsed, controller.tier);
+      else draw(frozen ? time : (now - startTime) / 1000, controller.tier);
       requestAnimationFrame(frame);
     } catch (error) {
       stop(error);

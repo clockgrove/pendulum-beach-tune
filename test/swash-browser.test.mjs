@@ -17,14 +17,23 @@ async function openShore(t, query) {
     });
   });
   await page.addInitScript(() => {
-    window.uploads = { count: 0 };
+    window.uploads = {};
     const queue = GPUQueue.prototype;
     const writeTexture = queue.writeTexture;
-    queue.writeTexture = function (destination, data, ...rest) {
-      const format = destination.texture.format;
-      window.uploads[format] = data.slice();
-      window.uploads.count++;
-      return writeTexture.call(this, destination, data, ...rest);
+    queue.writeTexture = function (destination, data, layout, size) {
+      const { texture, origin = {} } = destination;
+      const { width, height, format } = texture;
+      const channels = format === "rgba16float" ? 4 : 1;
+      const pixels = window.uploads[format] ??= new Float16Array(width * height * channels);
+      const x = origin.x ?? origin[0] ?? 0;
+      const y = origin.y ?? origin[1] ?? 0;
+      const rowLength = (size.width ?? size[0]) * channels;
+      const source = new Float16Array(data.buffer ?? data, data.byteOffset);
+      for (let row = 0; row < (size.height ?? size[1] ?? 1); row++) {
+        const start = ((layout.offset ?? 0) + row * (layout.bytesPerRow ?? 0)) / 2;
+        pixels.set(source.subarray(start, start + rowLength), ((y + row) * width + x) * channels);
+      }
+      return writeTexture.call(this, destination, data, layout, size);
     };
     const writeBuffer = queue.writeBuffer;
     queue.writeBuffer = function (buffer, offset, data, ...rest) {
@@ -37,7 +46,7 @@ async function openShore(t, query) {
   return page;
 }
 
-test("frozen benchmark shares one deterministic solve with sound and WebGPU", async (t) => {
+test("frozen benchmark and redraws keep sound, water textures and pixels in sync", async (t) => {
   const page = await openShore(t, "wind=11&direction=45&seed=A&t=1.25&bench=1");
   const result = await page.evaluate(async () => {
     const { createSwash } = await import("/src/swash.js");
@@ -45,7 +54,8 @@ test("frozen benchmark shares one deterministic solve with sound and WebGPU", as
     const model = createSwash({ wind: 11, direction: Math.PI / 4, seed: 65 });
     const expected = model.frame(1.25);
     const { width, height, x, z, spacing, data, bed } = window.beachSwash;
-    const { count, view, rgba16float, r16float } = window.uploads;
+    window.before = structuredClone(window.beachSwash);
+    const { view, rgba16float, r16float } = window.uploads;
     let dryRock = false;
     const matchesBed = bed.every((elevation, i) => {
       const sand = bedHeight(x + (i % width) * spacing, z + Math.floor(i / width) * spacing);
@@ -55,7 +65,6 @@ test("frozen benchmark shares one deterministic solve with sound and WebGPU", as
         r16float[i] === Math.f16round(dry ? sand : elevation);
     });
     return {
-      count,
       dryRock,
       matchesBed,
       size: width * height * 4 === data.length && data.length === expected.data.length,
@@ -65,13 +74,26 @@ test("frozen benchmark shares one deterministic solve with sound and WebGPU", as
     };
   });
   assert.deepEqual(result, {
-    count: 2,
     dryRock: true,
     matchesBed: true,
     size: true,
     matchesFlow: true,
     matchesView: true,
   });
+
+  const standing = await page.screenshot();
+  for (const preset of [-1, 0]) {
+    await page.evaluate(() => document.querySelector("#crouch").click());
+    await page.waitForFunction((value) => window.uploads.view[14] === value, preset);
+    assert.ok(await page.evaluate(() => {
+      const field = window.beachSwash;
+      return Object.entries(window.before).every(([key, value]) =>
+        ArrayBuffer.isView(value)
+          ? value.length === field[key].length && value.every((v, i) => v === field[key][i])
+          : value === field[key]);
+    }));
+    assert.equal(standing.equals(await page.screenshot()), preset === 0);
+  }
 });
 
 test("live draws refresh the same sound buffers and upload the moving water", async (t) => {
@@ -87,4 +109,35 @@ test("live draws refresh the same sound buffers and upload the moving water", as
       data.some((v, i) => v !== window.before.snapshot[i]) &&
       data.every((v, i) => window.uploads.rgba16float[i] === Math.f16round(v));
   }));
+});
+
+test("slow and hidden frames advance shore and open sea time while limiting walking", async (t) => {
+  const page = await openShore(t, "study=barnacles");
+  for (const [query, preset] of [["study=barnacles", 0], ["view=sea", 1], ["view=open-sea-glitter", 2]]) {
+    if (preset) {
+      await page.goto("/index.html?" + query);
+      await page.waitForFunction(() => window.beachReady);
+    }
+    const { start, slow, resumed } = await page.evaluate(async () => {
+      // Take over frame scheduling after the browser has calibrated and drawn.
+      const next = new Promise(requestAnimationFrame);
+      let frame;
+      window.requestAnimationFrame = (callback) => { frame = callback; };
+      const now = await next;
+      const start = window.uploads.view;
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
+      document.querySelector("#crouch").click();
+      await frame(now + 200);
+      const slow = window.uploads.view;
+      document.dispatchEvent(new Event("visibilitychange"));
+      await frame(now + 1200);
+      return { start: [...start], slow: [...slow], resumed: [...window.uploads.view] };
+    });
+    assert.equal(start[14], preset);
+    assert.equal(slow[14], preset || -1);
+    assert.ok(Math.abs(slow[2] - start[2] - 0.2) < 1e-5);
+    assert.ok(Math.abs(slow[7] - start[7] - 0.16) < 1e-5);
+    assert.ok(Math.abs(resumed[2] - slow[2] - 1) < 1e-5);
+    assert.equal(resumed[7], slow[7]);
+  }
 });

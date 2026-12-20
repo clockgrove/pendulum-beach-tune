@@ -27,9 +27,10 @@ batch. Both exclude screenshot time. Wait for `window.beachReady` before capturi
 ## Swash
 
 The shallow-water grid follows you along the beach. Press C to crouch and W or S to walk.
-It warms up for nine seconds before the opening frame. The sea and sheet share a clock
-that advances by at most 100 ms per frame after a pause. At a fixed viewpoint, frozen
-shots replay from startup through `t=12`. Later shots replay the preceding 21 seconds.
+It warms up for nine seconds before the opening frame. The sea and sheet follow elapsed
+time, including time spent in a hidden tab. Camera movement uses at most 100 ms per frame.
+At a fixed viewpoint, frozen shots replay from startup through `t=12`. Later shots replay
+the preceding 21 seconds.
 
 For sound, read `window.beachSwash` synchronously once the scene is ready. The object and
 arrays are reused each frame. Copy values you need to keep. Cell `i = row * width + column`
