@@ -26,7 +26,7 @@ var<private> view: View;
 @group(0) @binding(3) var swashSampler: sampler;
 @group(0) @binding(4) var swashBed: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> weather: vec4f;
-@group(0) @binding(6) var swashHistory: texture_2d<f32>;
+@group(1) @binding(0) var swashHistory: texture_2d<f32>;
 var<private> history: vec4f; // displacement xz, high water x, exposed strength
 
 @vertex
@@ -799,7 +799,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let aeration = max(trail * (0.41 + 0.59 * air), max(breaker, runoff));
     let bubbles = smoothstep(0.40, 0.53, lace + 0.67 * aeration);
     let remaining = max(runoff, mix(smoothstep(0.009, 0.048, breaker), 1.0, continuation));
-    let coverage = remaining * max(rim, bubbles * smoothstep(0.10, 0.32, aeration));
+    let coverage = remaining * max(rim, bubbles * smoothstep(0.20, 0.34, aeration));
     let foam = activeSurf * coverage * (1.0 - smoothstep(0.3, 1.5, footprint));
     let white = mix(vec3f(0.826, 0.844, 0.91), vec3f(0.84, 0.86, 0.92) + 0.11 * dot(normal, sun), direct);
     let frosted = white + 0.074 * fine + 0.13 * pores + 0.05 * cells;
@@ -874,18 +874,22 @@ fn cameraEye() -> vec3f {
 
 fn sampleHistory(p: vec2f, wet: bool) -> vec4f {
   let cell = (p - view.lens.zw) / cellSize;
-  let uv = (cell + 0.5) / vec2f(textureDimensions(swashHistory));
+  let grid = vec2f(textureDimensions(swashHistory));
+  let uv = (cell + 0.5) / grid;
   let record = textureSampleLevel(swashHistory, swashSampler, uv, 0);
   if (!wet) { return record; }
   // Interpolate displacement only between wet samples. Mixing in zero
   // from a dry neighbour would squeeze metres of lace into one cell.
-  let depth = textureGather(0, swash, swashSampler, uv);
+  // Gather at the quad centre so sampler rounding never switches the
+  // four corners before the bilinear weights wrap to the next cell.
+  let centre = (floor(cell) + 1.0) / grid;
+  let depth = textureGather(0, swash, swashSampler, centre);
   if (all(depth >= vec4f(0.01))) { return record; }
   let f = fract(cell);
   let weights = vec4f(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4f(f.yy, 1.0 - f.yy);
   let water = weights * smoothstep(vec4f(0.0), vec4f(0.01), depth);
-  let dx = textureGather(0, swashHistory, swashSampler, uv);
-  let dz = textureGather(1, swashHistory, swashSampler, uv);
+  let dx = textureGather(0, swashHistory, swashSampler, centre);
+  let dz = textureGather(1, swashHistory, swashSampler, centre);
   let flow = vec2f(dot(water, dx), dot(water, dz)) / max(0.0001, dot(water, vec4f(1.0)));
   return vec4f(flow, record.zw);
 }
@@ -923,7 +927,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       color = litSky(ray, pixel);
     }
     color = cloudLayer(ray, pixel, color);
-    if (view.sea.z == 6.0) { color = windSurf(ray, pixel, toSea, color); }
+    if (offshoreStudy() || view.sea.z == 6.0) { color = windSurf(ray, pixel, toSea, color); }
   } else {
     let water = traceSheet(eye, ray, toBed);
     let hit = rockHit(eye, ray, toBed, pixel);

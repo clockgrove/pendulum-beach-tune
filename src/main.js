@@ -83,7 +83,7 @@ const shoreStudies = new Map([
       y: bedHeight(3.43, -0.39) + 0.75,
       z: -0.39,
       yaw: -1.12,
-      pitch: -0.66,
+      pitch: -0.615,
       scale: 0.75,
     },
   ],
@@ -294,11 +294,21 @@ async function renderer(device) {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   let wind = weather.wind;
-  let simulation = createSwash({ wind, direction: weather.direction, seed });
   let seconds = frozen ? time : 0;
   let cameraZ = pose.z;
-  let field = simulation.frame(seconds, cameraZ, frozen);
-  const size = [field.width, field.height];
+  let simulation;
+  function swashFrame() {
+    simulation ??= createSwash({ wind, direction: weather.direction, seed });
+    return simulation.frame(seconds, cameraZ, frozen);
+  }
+  // Frozen offshore studies never sample the sheet. Start the solver
+  // only if sound requests it, then keep its arrays current on redraws.
+  const renderSwash = !frozen || preset === 0 || preset === 4;
+  let field = renderSwash ? swashFrame() : null;
+  Object.defineProperty(window, "beachSwash", {
+    get: () => (field ??= swashFrame()),
+  });
+  const size = field ? [field.width, field.height] : [1, 1];
   function texture(format) {
     return device.createTexture({
       size,
@@ -309,10 +319,9 @@ async function renderer(device) {
   const history = texture("rgba16float");
   const flow = texture("rgba16float");
   const terrain = texture("r16float");
-  const water = new Float16Array(field.data.length);
-  const bed = new Float16Array(field.bed.length);
+  const water = new Float16Array(size[0] * size[1] * 4);
+  const bed = new Float16Array(size[0] * size[1]);
   function upload() {
-    window.beachSwash = field;
     water.set(field.history);
     device.queue.writeTexture({ texture: history }, water, { bytesPerRow: field.width * 8 }, size);
     water.set(field.data);
@@ -328,7 +337,7 @@ async function renderer(device) {
     device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
     device.queue.writeTexture({ texture: terrain }, bed, { bytesPerRow: field.width * 2 }, size);
   }
-  upload();
+  if (renderSwash) upload();
   const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
@@ -338,8 +347,11 @@ async function renderer(device) {
       { binding: 3, resource: sampler },
       { binding: 4, resource: terrain.createView() },
       { binding: 5, resource: { buffer: skyBuffer } },
-      { binding: 6, resource: history.createView() },
     ],
+  });
+  const foamGroup = device.createBindGroup({
+    layout: pipeline.getBindGroupLayout(1),
+    entries: [{ binding: 0, resource: history.createView() }],
   });
   let drift = 0;
   return (nextTime, tier, timestampWrites) => {
@@ -361,13 +373,13 @@ async function renderer(device) {
     const windChanged = wind !== weather.wind;
     if (windChanged) {
       wind = weather.wind;
-      simulation = createSwash({ wind, direction: weather.direction, seed });
+      simulation = undefined;
     }
     if (windChanged || nextTime !== seconds || pose.z !== cameraZ) {
       seconds = nextTime;
       cameraZ = pose.z;
-      field = simulation.frame(seconds, cameraZ, frozen);
-      upload();
+      if (field) field = swashFrame();
+      if (renderSwash) upload();
     }
     values.set([
       w,
@@ -380,8 +392,8 @@ async function renderer(device) {
       pose.z,
       Number(crouched),
       0,
-      field.x,
-      field.z,
+      field?.x ?? 0,
+      field?.z ?? 0,
       weather.wind,
       weather.direction,
       preset === 0 && crouched ? -1 : preset,
@@ -408,6 +420,7 @@ async function renderer(device) {
     });
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
+    pass.setBindGroup(1, foamGroup);
     pass.draw(3);
     pass.end();
     device.queue.submit([encoder.finish()]);

@@ -43,3 +43,19 @@ test("crouched surf opens into lace and leaves a fading line on the same sand", 
   assert.ok(faded.white.size > width && faded.white.size < 0.8 * stranded.white.size);
   assert.ok(faded.white.intersection(stranded.white).size > 0.9 * faded.white.size);
 });
+
+test("frozen offshore sound can read and reuse the solved swash on demand", async (t) => {
+  const page = await openScenePage(t, { width: 128, height: 72 });
+  await page.goto("/index.html?view=windy-sea&t=1&wind=22&seed=1");
+  await page.waitForFunction(() => window.beachReady);
+  const sound = await page.evaluate(async () => {
+    const { createSwash } = await import("/src/swash.js");
+    const field = window.beachSwash;
+    const expected = createSwash({ wind: 22, seed: 49 }).frame(1);
+    const matches = ["data", "bed", "history"].every((key) =>
+      field[key].length === expected[key].length &&
+      field[key].every((value, i) => value === expected[key][i]));
+    return { matches, reused: window.beachSwash === field, inflow: field.inflow === expected.inflow };
+  });
+  assert.deepEqual(sound, { matches: true, reused: true, inflow: true });
+});
