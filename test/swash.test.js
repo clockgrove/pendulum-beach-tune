@@ -41,7 +41,7 @@ function checkField({ data, bed, spacing, width, height, inflow }) {
 }
 
 test("wetting and draining conserve cubic metres including signed boundary flux at all winds", () => {
-  const winds = Array.from({ length: 31 }, (_, i) => i);
+  const winds = Array.from({ length: 301 }, (_, tenths) => tenths / 10);
   const cases = [
     ...winds.map((wind) => [wind, 0]),
     ...[0.25, 13.5, 29.9].map((wind) => [wind, 60]),
