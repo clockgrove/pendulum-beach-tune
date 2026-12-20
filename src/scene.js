@@ -885,8 +885,13 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   }
   if (depth < 0.005 && continuation < 1.0) {
     let exposed = (1.0 - smoothstep(0.003, 0.005, depth)) * (1.0 - continuation);
-    let white = mix(vec3f(0.826, 0.844, 0.91), vec3f(0.96, 0.91, 0.82), direct);
-    color = mix(color, white * light, exposed * strandedFoam(p, footprint));
+    let coverage = exposed * strandedFoam(p, footprint);
+    if (coverage > 0.0) {
+      // Blend the bright bubbles and darker sand in approximate linear light.
+      let white = mix(vec3f(0.826, 0.844, 0.91), vec3f(0.96, 0.91, 0.82), direct);
+      let bubbles = white * light;
+      color = sqrt(mix(color * color, bubbles * bubbles, coverage));
+    }
   }
   // Carry the offshore haze across the breaking waves under scattered clouds.
   let hazeRate = select(0.0022, mix(0.0022, 0.018, smoothstep(0.0, 2.8, -p.x)), view.weather.y == 1.0);
