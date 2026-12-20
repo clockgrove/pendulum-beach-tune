@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openWebGPUPage } from "../smoke/webgpu-page.mjs";
 import { sceneShader } from "../src/scene.js";
+import { bedHeight } from "../src/terrain.js";
 
 // Trace a short strip off the reef, then sample fixed points on the bed
 // so moving reflections or a displaced view cannot stand in for caustics.
@@ -14,6 +15,7 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
   let row = id.y;
   let z = f32(id.x) * 0.005;
   let pixel = 0.001;
+  let miss = vec4f(0, 0, 0, -1);
   // Clear skies give every sample the same direct sun before rock shadows.
   let direct = sunlight(eye().xz, 0.0, pixel);
   if (view.lens.x > 0.0) {
@@ -27,7 +29,8 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     let sky = waterReflection(ray, shallowNormal(p, pixel), pixel);
     let exposed = mix(bed, atmosphere(-ray), 0.13) * light;
     let covered = mix(bed, sky.rgb, sky.a) * light;
-    let color = strand(ray, p, vec2f(pixel), pixel, direct);
+    let point = vec3f(p.x, sheetAt(p).elevation, p.y);
+    let color = strand(ray, point, vec2f(pixel), miss);
     samples[0][0] = vec4f(distance(ground, bed), distance(exposed, covered),
                           distance(color, exposed), distance(color, covered));
     return;
@@ -66,9 +69,10 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     view.lens.x = origin.x;
     view.pose.w = origin.y;
   }
-  let color = shoreSurface(ray, p, vec2f(pixel), toSea, pixel, direct);
+  let point = vec3f(p.x, 0, p.y);
+  let color = shoreSurface(ray, point, vec2f(pixel), miss, toSea, pixel);
   if (row == 2u) {
-    let shallow = strand(ray, p, vec2f(pixel), pixel, direct);
+    let shallow = strand(ray, point, vec2f(pixel), miss);
     let deep = seaSurface(ray, toSea, pixel, direct);
     // At −15 m in a 7 m/s wind, the blend is seven eighths through the surf band.
     let mixed = mix(shallow, deep, smoothstep(0.0, 1.0, 7.0 / 8.0));
@@ -86,13 +90,20 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
   await page.goto("http://localhost/");
-  const [first, next, before, during] = await page.evaluate(async (code) => {
+  const x = -18;
+  const z = 4;
+  const bed = Array.from({ length: 112 }, (_, i) => bedHeight(x + i * 0.2, z));
+  const [first, next, before, during] = await page.evaluate(async ({ code, x, z, bed }) => {
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
     const module = device.createShaderModule({ code });
     const size = 8 * 64 * 4 * Float32Array.BYTES_PER_ELEMENT;
     const view = device.createBuffer({
       size: 64,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    const weather = device.createBuffer({
+      size: 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     const output = device.createBuffer({
@@ -103,7 +114,21 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
       size,
       usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
     });
-    async function camera(eyeX, z, seed) {
+    const width = bed.length;
+    const height = 40;
+    const size2d = [width, height];
+    function field(format) {
+      return device.createTexture({
+        size: size2d, format,
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+    }
+    const terrain = field("r16float");
+    const flow = field("rgba16float");
+    const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+    const heights = Float16Array.from({ length: width * height }, (_, i) => bed[i % width]);
+    device.queue.writeTexture({ texture: terrain }, heights, { bytesPerRow: width * 2 }, size2d);
+    async function camera(eyeX, eyeZ, seed) {
       const pipeline = await device.createComputePipelineAsync({
         layout: "auto",
         compute: { module, entryPoint: "probe", constants: { eyeX, lensScale: 1.5 } },
@@ -113,22 +138,31 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
         entries: [
           { binding: 0, resource: { buffer: view } },
           { binding: 1, resource: { buffer: output } },
+          { binding: 2, resource: flow.createView() },
+          { binding: 3, resource: sampler },
+          { binding: 4, resource: terrain.createView() },
+          { binding: 5, resource: { buffer: weather } },
         ],
       });
-      return { pipeline, group, z, seed };
+      return { pipeline, group, eyeZ, seed };
     }
-    async function sample({ pipeline, group, z, seed }, time) {
+    async function sample({ pipeline, group, eyeZ, seed }, time, level = 0) {
+      // A level surface isolates refraction from wave slopes and breaking.
+      const water = new Float16Array(4 * width * height);
+      heights.forEach((base, i) => { water[4 * i] = Math.max(0, level - base); });
+      device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: width * 8 }, size2d);
       const wind = 7;
       device.queue.writeBuffer(
         view,
         0,
         new Float32Array([
           1920, 1080, time, seed.codePointAt(0),
-          0, 0, 0.24, z,
+          0, 0, 0.24, eyeZ,
+          0, 0, x, z,
           wind, 0, 0, 2, // shore, high quality
-          0, 0, time * wind, 0, // clear golden hour
         ]),
       );
+      device.queue.writeBuffer(weather, 0, new Float32Array([0, 0, time * wind, 0]));
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginComputePass();
       pass.setPipeline(pipeline);
@@ -150,10 +184,11 @@ test("Shallows refract sand and focus sunlight outside rock shadows", { timeout:
     }
     const reef = await camera(-1.55, 8, "1");
     const wash = await camera(0.495, 6.99, "0");
-    const pebble = async (time) => (await sample(wash, time))[0][0];
-    return [await sample(reef, 12), await sample(reef, 12.5), await pebble(9), await pebble(12)];
-  }, sceneShader + probe);
+    const pebble = async (time, level) => (await sample(wash, time, level))[0][0];
+    return [await sample(reef, 12), await sample(reef, 12.5), await pebble(9, 0), await pebble(12, 0.065)];
+  }, { code: sceneShader + probe, x, z, bed });
 
+  assert.ok([first, next, before, during].flat(Infinity).every(Number.isFinite));
   assert.ok(before[0] > 0.4, "the pebble stands out from the bare sand");
   assert.ok(during[1] > 0.05, "the film changes the reflection over the pebble");
   assert.ok(before[2] < 0.001, "the pebble is exposed at 9 seconds");

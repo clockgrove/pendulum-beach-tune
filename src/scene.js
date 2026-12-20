@@ -676,7 +676,9 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let gradient = vec2f(east.flow.x - west.flow.x, north.flow.x - south.flow.x) / cellSize;
     let froth = frothAt(p, velocity, footprint);
     let ripple = capillaries(p - velocity * 0.09, footprint);
-    let rough = 0.084 + min(0.11, 0.041 * length(velocity)) + 0.15 * breaker;
+    let speed = length(velocity);
+    let motion = max(continuation, smoothstep(0.0, 0.5, speed));
+    let rough = 0.084 * motion + min(0.11, 0.041 * speed) + 0.15 * breaker;
     let tilt = mix(slope, swell, continuation) + rough * ripple;
     let normal = normalize(vec3f(-tilt.x, 1, -tilt.y));
     let bounce = reflect(ray, normal);
@@ -715,7 +717,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let blur = min(0.05, footprint);
     let water = smoothstep(-0.006 - blur, 0.006 + blur, edge);
     let rim = 1.0 - smoothstep(0.011, 0.036 + blur, edge);
-    let runoff = smoothstep(0.27, 0.85, length(slope)) * smoothstep(0.25, 1.1, length(velocity));
+    let runoff = smoothstep(0.27, 0.85, length(slope)) * smoothstep(0.25, 1.1, speed);
     let lace = froth + 0.32 * ripple.y + noise(p * 95.0, footprint * 95.0) * 0.24;
     let rafts = exp(-3.5 * max(0.0, edge));
     let bubbles = smoothstep(0.32, 0.59, lace + rafts * 0.69 + breaker * 0.86 + runoff * 0.54);

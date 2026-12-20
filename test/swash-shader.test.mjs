@@ -8,6 +8,7 @@ const probe = /* wgsl */ `
 
 @compute @workgroup_size(1)
 fn probe() {
+  initView();
   let p = view.lens.zw + vec2f(14, 17) * 0.2;
   let rock = view.lens.zw + vec2f(24, 17) * 0.2;
   values[0] = sheetAt(p).flow;
@@ -40,6 +41,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    const weather = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM });
     const size = 5 * 16;
     const output = device.createBuffer({
       size,
@@ -67,7 +69,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       device.queue.writeBuffer(
         view,
         0,
-        new Float32Array([1920, 1080, 0.1, 1, 0, 0, height, 0, 0, 1, -4, -3, 0, 0, preset, 0]),
+        new Float32Array([1920, 1080, 0.1, 1, 0, 0, height, 0, 0, 0, -4, -3, 0, 0, preset, 0]),
       );
       const data = new Float16Array(width * width * 4);
       for (let i = 0; i < data.length; i += 4) {
@@ -87,6 +89,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
           { binding: 2, resource: field("rgba16float", data) },
           { binding: 3, resource: sampler },
           { binding: 4, resource: bed },
+          { binding: 5, resource: { buffer: weather } },
         ],
       }));
       pass.dispatchWorkgroups(1);
