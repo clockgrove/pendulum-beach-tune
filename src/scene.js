@@ -715,9 +715,9 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let sandLight = mix(ambient, bed, direct);
   // Rock shadows cut the direct sun. The film still sees the sky.
   let light = rockLight(point, footprint, direct);
-  // Broken clouds reflect sunlight into the shaded side of the beach.
-  let bounce = select(vec3f(0), vec3f(0.18, 0.21, 0.25), view.weather.y == 1.0);
-  let skylight = (1.0 - light) * direct * saturation * bounce;
+  // Damp grains still scatter cloud light after the mirror has faded.
+  let bounce = select(vec3f(0), vec3f(0.24, 0.25, 0.29), view.weather.y == 1.0);
+  let skylight = (1.0 - light) * direct * smoothstep(0.0, 0.08, wet) * bounce;
   let gloss = smoothstep(0.16, 0.57, wet);
   let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, gloss, saturation);
   // Raised debris keeps its own finish above the film.
