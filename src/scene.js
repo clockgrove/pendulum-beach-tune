@@ -27,7 +27,13 @@ var<private> view: View;
 @group(0) @binding(4) var swashBed: texture_2d<f32>;
 @group(0) @binding(5) var<uniform> weather: vec4f;
 @group(1) @binding(0) var swashHistory: texture_2d<f32>;
-var<private> history: vec4f; // displacement xz, high water x, exposed strength
+struct History {
+  displacement: vec2f,
+  reach: vec4f,
+  strength: vec4f,
+  weights: vec4f,
+}
+var<private> history: History;
 
 @vertex
 fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
@@ -652,19 +658,23 @@ fn pixelSize() -> f32 {
 }
 
 fn strandedFoam(p: vec2f, width: f32) -> f32 {
-  let distance = p.x - history.z;
-  if (history.w <= 0.0 || abs(distance) > 0.14 || width > 0.06) { return 0.0; }
+  // Neighbouring cells can hold separate retreats. Filter their coverage,
+  // since averaging reaches would draw a third line on bare sand.
+  let distance = p.x - history.reach;
+  let strength = select(vec4f(0), history.strength, abs(distance) <= vec4f(0.14));
+  if (all(strength <= vec4f(0)) || width > 0.06) { return 0.0; }
   // Once exposed, even the smallest bubbles are pinned to the grains.
   let drift = detail(p * vec2f(3.0, 7.0), 7.0 * width);
   let froth = detail(p * 55.0, 55.0 * width);
   let pores = noise(p * 264.0, 264.0 * width);
   let cells = cellWalls((p + 0.006 * froth) * 82.0, 82.0 * width, 0.0);
   let centre = distance + 0.072 * drift + 0.016 * froth;
-  let band = 1.0 - smoothstep(0.004, 0.046 + width, abs(centre));
+  let band = 1.0 - smoothstep(vec4f(0.004), vec4f(0.046 + width), abs(centre));
   let clumps = band + 0.93 * froth + 0.51 * pores + 0.56 * cells;
-  let cover = smoothstep(1.01, 1.23, clumps + history.w);
+  let cover = smoothstep(vec4f(1.01), vec4f(1.23), clumps + strength);
+  let fade = smoothstep(vec4f(0), vec4f(0.39), strength);
   let relief = clamp(0.94 + 0.12 * pores + 0.18 * cells, 0.0, 1.0);
-  return cover * relief * smoothstep(0.0, 0.39, history.w) * (1.0 - smoothstep(0.02, 0.06, width));
+  return dot(history.weights, cover * fade) * relief * (1.0 - smoothstep(0.02, 0.06, width));
 }
 
 // The film lies below the elevation plane in the atlas. Sample it only
@@ -837,7 +847,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
 
     // Bubbles pile up in a narrow lip, then open into patches behind it.
     // During backwash the tongue thins and leaves less foam on the film.
-    let material = p - history.xy;
+    let material = p - history.displacement;
     let pores = noise(material * 320.0, footprint * 320.0);
     let lip = edge - 0.009 * froth - 0.004 * pores;
     let rim = 1.0 - smoothstep(0.016, 0.027 + blur, lip);
@@ -929,26 +939,29 @@ fn cameraEye() -> vec3f {
   return eye;
 }
 
-fn sampleHistory(p: vec2f, wet: bool) -> vec4f {
+fn sampleHistory(p: vec2f, wet: bool) -> History {
   let cell = (p - view.lens.zw) / cellSize;
   let grid = vec2f(textureDimensions(swashHistory));
-  let uv = (cell + 0.5) / grid;
-  let record = textureSampleLevel(swashHistory, swashSampler, uv, 0);
-  if (!wet) { return record; }
-  // Interpolate displacement only between wet samples. Mixing in zero
-  // from a dry neighbour would squeeze metres of lace into one cell.
   // Gather at the quad centre so sampler rounding never switches the
   // four corners before the bilinear weights wrap to the next cell.
   let centre = (floor(cell) + 1.0) / grid;
-  let depth = textureGather(0, swash, swashSampler, centre);
-  if (all(depth >= vec4f(0.01))) { return record; }
   let f = fract(cell);
   let weights = vec4f(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4f(f.yy, 1.0 - f.yy);
+  let reach = textureGather(2, swashHistory, swashSampler, centre);
+  let strength = textureGather(3, swashHistory, swashSampler, centre);
+  let uv = (cell + 0.5) / grid;
+  let displacement = textureSampleLevel(swashHistory, swashSampler, uv, 0).xy;
+  var record = History(displacement, reach, strength, weights);
+  if (!wet) { return record; }
+  // Interpolate displacement only between wet samples. Mixing in zero
+  // from a dry neighbour would squeeze metres of lace into one cell.
+  let depth = textureGather(0, swash, swashSampler, centre);
+  if (all(depth >= vec4f(0.01))) { return record; }
   let water = weights * smoothstep(vec4f(0.0), vec4f(0.01), depth);
   let dx = textureGather(0, swashHistory, swashSampler, centre);
   let dz = textureGather(1, swashHistory, swashSampler, centre);
-  let flow = vec2f(dot(water, dx), dot(water, dz)) / max(0.0001, dot(water, vec4f(1.0)));
-  return vec4f(flow, record.zw);
+  record.displacement = vec2f(dot(water, dx), dot(water, dz)) / max(0.0001, dot(water, vec4f(1.0)));
+  return record;
 }
 
 fn cameraRay(pos: vec2f, pixel: f32) -> vec3f {

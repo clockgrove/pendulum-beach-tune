@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import { openScenePage } from "../smoke/webgpu-page.mjs";
+import { sceneShader } from "../src/scene.js";
 
 test("crouched surf opens into lace and leaves a fading line on the same sand", async (t) => {
   const width = 320;
@@ -74,4 +75,82 @@ test("frozen offshore sound can read and reuse the solved swash on demand", asyn
     }, walk);
     assert.deepEqual(sound, { matches: true, reused: true, inflow: true, origin: true });
   }
+});
+
+const depositProbe = /* wgsl */ `
+@group(0) @binding(1) var<storage, read_write> coverage: array<f32, 3>;
+
+@compute @workgroup_size(3)
+fn probe(@builtin(local_invocation_index) i: u32) {
+  view.lens.zw = uniforms.swash.zw;
+  // The filtered reach used to cross the bare sand at x = 2.293 m.
+  let p = vec2f(array(1.382, 2.293, 3.376)[i], 7.0);
+  history = sampleHistory(p, false);
+  coverage[i] = strandedFoam(p, 0.002);
+}
+`;
+
+test("successive retreats shade distinct foam lines with bare sand between them", async (t) => {
+  const page = await openScenePage(t, { width: 96, height: 64 });
+  await page.route("/", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  await page.goto("/");
+  const [inner, gap, outer] = await page.evaluate(async (code) => {
+    const { createSwash } = await import("/src/swash.js");
+    const { frame } = createSwash();
+    frame(11);
+    frame(13);
+    const { x, z, width, height, history, data } = frame(15);
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    const pipeline = await device.createComputePipelineAsync({
+      layout: "auto",
+      compute: { module: device.createShaderModule({ code }), entryPoint: "probe" },
+    });
+    const view = device.createBuffer({
+      size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    device.queue.writeBuffer(view, 0, new Float32Array([96, 64, 15, 49, 0, 0, 0, 0, 0, 0, x, z]));
+    function field(values) {
+      const texture = device.createTexture({
+        size: [width, height], format: "rgba16float",
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+      });
+      device.queue.writeTexture({ texture }, new Float16Array(values), { bytesPerRow: width * 8 }, [width, height]);
+      return texture.createView();
+    }
+    const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+    const size = 3 * 4;
+    const output = device.createBuffer({
+      size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+    });
+    const readback = device.createBuffer({
+      size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    });
+    const encoder = device.createCommandEncoder();
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: view } },
+        { binding: 1, resource: { buffer: output } },
+        { binding: 2, resource: field(data) },
+        { binding: 3, resource: sampler },
+      ],
+    }));
+    pass.setBindGroup(1, device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(1),
+      entries: [{ binding: 0, resource: field(history) }],
+    }));
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    encoder.copyBufferToBuffer(output, 0, readback, 0, size);
+    device.queue.submit([encoder.finish()]);
+    await readback.mapAsync(GPUMapMode.READ);
+    const values = Array.from(new Float32Array(readback.getMappedRange()));
+    readback.unmap();
+    return values;
+  }, sceneShader + depositProbe);
+  assert.ok(inner > 0.1 && outer > 0.1);
+  assert.equal(gap, 0);
 });
