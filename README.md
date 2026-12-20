@@ -72,15 +72,17 @@ The `wetness` Float32Array records the last wash at each cell. A sheet at least 
 sets `wetness[i]` to 1. After the visible edge retreats, it falls linearly to 0 over four
 seconds unless another wave reaches the cell first. The mirror fades before the grains dry.
 
-To compare the same strip of sand three seconds apart, run this on a GPU capture host.
+To see the same strip of sand drain over four seconds, run this on a GPU capture host.
+The middle frame is the wet-sand-sheen study.
 Remove `t` from the study URL to watch the backwash live.
 
 ```sh
 node scripts/gpu-capture.mjs --out shots \
   --ready 'window.beachReady && !window.beachStats.software && window.beachStats.tier === "high"' \
-  '/index.html?study=wet-sand-sheen&t=8.5&seed=1&tier=high&clouds=scattered@1920x1080' \
-  '/index.html?study=wet-sand-sheen&t=11.5&seed=1&tier=high&clouds=scattered@1920x1080'
-node scripts/look.mjs measure wet-sand-sheen shots/00-1920x1080.png
+  '/index.html?study=wet-sand-sheen&t=7.25&seed=1&tier=high&clouds=scattered@1920x1080' \
+  '/index.html?study=wet-sand-sheen&t=8.75&seed=1&tier=high&clouds=scattered@1920x1080' \
+  '/index.html?study=wet-sand-sheen&t=11.25&seed=1&tier=high&clouds=scattered@1920x1080'
+node scripts/look.mjs measure wet-sand-sheen shots/01-1920x1080.png
 ```
 
 ## License
