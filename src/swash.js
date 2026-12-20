@@ -134,11 +134,11 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       advanceFrom[r] = first.advanceFrom[rowA] * (1 - blend) + second.advanceFrom[rowB] * blend;
       for (let col = 0; col < width; col++) {
         const i = r * width + col;
-        const j = first + col * 4;
-        const k = second + col * 4;
+        const j = offsetA + col * 4;
+        const k = offsetB + col * 4;
         // Mix conserved quantities so a dry cell adds no momentum or foam.
-        const left = a.data[j] * (1 - blend);
-        const right = b.data[k] * blend;
+        const left = a[j] * (1 - blend);
+        const right = b[k] * blend;
         const h = left + right;
         result.inflow += (h - depth[i]) * spacing * spacing;
         bed[i] = ground(x + col * spacing, world * spacing);
