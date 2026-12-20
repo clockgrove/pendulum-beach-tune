@@ -301,8 +301,7 @@ async function renderer(device) {
     simulation ??= createSwash({ wind, direction: weather.direction, seed });
     return simulation.frame(seconds, cameraZ, frozen);
   }
-  // Frozen offshore studies never sample the sheet. Start the solver
-  // only if sound requests it, then keep its arrays current on redraws.
+  // Frozen offshore studies can defer the sheet until sound or a walk needs it.
   const renderSwash = !frozen || preset === 0 || preset === 4;
   let field = renderSwash ? swashFrame() : null;
   Object.defineProperty(window, "beachSwash", {
@@ -374,6 +373,9 @@ async function renderer(device) {
     if (windChanged) {
       wind = weather.wind;
       simulation = undefined;
+    } else if (pose.z !== cameraZ) {
+      // Anchor frozen replay before moving, even if sound has yet to read it.
+      field ??= swashFrame();
     }
     if (windChanged || nextTime !== seconds || pose.z !== cameraZ) {
       seconds = nextTime;

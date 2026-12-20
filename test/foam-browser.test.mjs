@@ -46,16 +46,32 @@ test("crouched surf opens into lace and leaves a fading line on the same sand", 
 
 test("frozen offshore sound can read and reuse the solved swash on demand", async (t) => {
   const page = await openScenePage(t, { width: 128, height: 72 });
-  await page.goto("/index.html?view=windy-sea&t=1&wind=22&seed=1");
-  await page.waitForFunction(() => window.beachReady);
-  const sound = await page.evaluate(async () => {
-    const { createSwash } = await import("/src/swash.js");
-    const field = window.beachSwash;
-    const expected = createSwash({ wind: 22, seed: 49 }).frame(1);
-    const matches = ["data", "bed", "history"].every((key) =>
-      field[key].length === expected[key].length &&
-      field[key].every((value, i) => value === expected[key][i]));
-    return { matches, reused: window.beachSwash === field, inflow: field.inflow === expected.inflow };
-  });
-  assert.deepEqual(sound, { matches: true, reused: true, inflow: true });
+  for (const walk of [[], [1], [4, -1]]) {
+    await page.goto("/index.html?view=windy-sea&t=1&wind=22&seed=1");
+    await page.waitForFunction(() => window.beachReady);
+    const sound = await page.evaluate(async (walk) => {
+      const { createSwash } = await import("/src/swash.js");
+      const { frame } = createSwash({ wind: 22, seed: 49 });
+      const expected = frame(1);
+      let z = 0;
+      for (const steps of walk) {
+        const button = document.querySelector(steps > 0 ? "#forward" : "#back");
+        for (let i = 0; i < Math.abs(steps); i++) button.click();
+        await new Promise(requestAnimationFrame);
+        z += steps * 0.5;
+        frame(1, z, true);
+      }
+      const field = window.beachSwash;
+      const matches = ["data", "bed", "history"].every((key) =>
+        field[key].length === expected[key].length &&
+        field[key].every((value, i) => value === expected[key][i]));
+      return {
+        matches,
+        reused: window.beachSwash === field,
+        inflow: field.inflow === expected.inflow,
+        origin: field.z === expected.z,
+      };
+    }, walk);
+    assert.deepEqual(sound, { matches: true, reused: true, inflow: true, origin: true });
+  }
 });
