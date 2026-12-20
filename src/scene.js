@@ -47,12 +47,12 @@ fn atmosphere(ray: vec3f) -> vec3f {
   let glow = exp(-2.9 * angle);
   let horizon = vec3f(0.33, 0.35, 0.37) + vec3f(0.52, 0.22, 0.11) * glow;
   let haze = mix(vec3f(0.65, 0.66, 0.64), vec3f(1.04, 0.72, 0.52), glow);
-  let high = mix(vec3f(0.42, 0.58, 0.69), vec3f(0.25, 0.42, 0.57), height);
+  let high = mix(vec3f(0.42, 0.58, 0.625), vec3f(0.23, 0.43, 0.62), height);
   let mid = vec3f(0.70, 0.72, 0.72) + vec3f(0.17, 0.083, 0.02) * glow;
   var sky = mix(horizon, haze, 1.0 - exp(-29.0 * height));
   sky = mix(sky, mid, smoothstep(0.04, 0.24, height));
-  sky = mix(sky, high, smoothstep(0.13, 0.52, height));
-  sky += vec3f(0.14, 0.086, 0.032) * exp(-10.0 * angle);
+  sky = mix(sky, high, smoothstep(0.065, 0.292 + 0.15 * glow, height));
+  sky += vec3f(0.21, 0.285, 0.064) * exp(-8.0 * angle);
   return sky;
 }
 
@@ -73,6 +73,7 @@ fn skyLight(ray: vec3f, pixel: f32) -> vec3f {
 fn headlands(ray: vec3f, pixel: f32, background: vec3f) -> vec3f {
   if (ray.y < -0.11 || ray.y > 0.30) { return background; }
   let dir = normalize(ray.xz);
+  let bearing = atan2(dir.y, dir.x);
   var color = background;
   for (var i = 0; i < 3; i++) {
     let k = f32(i);
@@ -86,12 +87,14 @@ fn headlands(ray: vec3f, pixel: f32, background: vec3f) -> vec3f {
              * (1.0 - smoothstep(top - pixel, top + pixel, ray.y))
              * smoothstep(0.0, pixel * 2.0, slope * 0.15);
     let light = exp(-2.8 * length(ray - sun));
-    let gully = loc - vec2f(ray.y * 6.3, ray.y * 3.8);
-    let folds = detail(gully * 5.4, pixel * 34.0);
-    let brush = detail((gully + vec2f(0.0, ray.y * 8.0)) * 23.0, pixel * 185.0);
+    // Use the angular face of the slope so the ridges do not stretch along a tangent.
+    let face = vec2f(bearing + 5.2 * k, ray.y);
+    let gully = face + vec2f(ray.y * 0.38 + ridges * 0.007, relief * 0.025);
+    let folds = detail(gully * vec2f(47.0, 31.0), pixel * 56.0);
+    let brush = detail(face * 172.0, pixel * 172.0);
     let sunlit = smoothstep(0.02, 0.53, folds + 0.35 * brush);
     var rock = vec3f(0.33, 0.305, 0.314) - vec3f(0.084, 0.077, 0.082) * k;
-    rock += (sunlit * 0.095 + brush * 0.096 + folds * 0.057) * vec3f(1.0, 0.76, 0.52);
+    rock += (sunlit * 0.095 + brush * 0.148 + folds * 0.057) * vec3f(1.0, 0.76, 0.52);
     let haze = vec3f(0.64, 0.53, 0.50) + vec3f(0.48, 0.24, 0.09) * light;
     rock = mix(rock, haze, (0.48 - k * 0.19) * (1.0 - smoothstep(0.0, 0.25, ray.y)));
     color = mix(color, rock, mask);
@@ -111,7 +114,7 @@ fn sand(p: vec2f, footprint: f32, dry: f32) -> vec3f {
   return color;
 }
 
-fn strand(ray: vec3f, p: vec2f, span: vec2f) -> vec3f {
+fn strand(ray: vec3f, p: vec2f, span: vec2f, pixel: f32) -> vec3f {
   let t = view.frame.z;
   let footprint = max(span.x, span.y);
   let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
@@ -147,7 +150,12 @@ fn strand(ray: vec3f, p: vec2f, span: vec2f) -> vec3f {
     let wave = x * 1.48 + swell * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10 + riffles * 0.48;
     let crest = (1.0 - smoothstep(0.07, 0.80 + blur, abs(sin(wave * 0.5))))
               * (1.0 - smoothstep(0.4, 2.8, blur));
-    let slope = chop * 0.72 + facets * 0.49 + swell * 0.34 + riffles * 0.48 + 0.15 * sin(wave) * crest;
+    // As the projected waves become subpixel, resolve small glints by their angular size.
+    let offshore = smoothstep(0.025, 0.35, footprint) * deep;
+    let seaUV = vec2f(atan2(ray.z, -ray.x), ray.y);
+    let wavelets = detail(seaUV * vec2f(79.0, 312.0) - vec2f(t * 0.22, t * 0.59), pixel * 312.0);
+    let slope = chop * 0.72 + facets * 0.49 + swell * 0.34 + riffles * 0.48
+              + 0.15 * sin(wave) * crest + offshore * wavelets * 0.79;
     let dark = vec3f(0.105, 0.184, 0.197) + vec3f(0.05, 0.115, 0.093) * crest;
     let sea = mix(dark, reflected, clamp(0.07 + 0.29 * glancing + slope * 0.63, 0.0, 0.82));
     let shallows = mix(bed * vec3f(0.82, 0.92, 0.96), reflected, clamp(0.22 + 0.6 * glancing + slope * 0.19, 0.0, 0.9));
@@ -193,7 +201,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let span = max(fwidth(p), vec2f(0.00001));
   var color: vec3f;
   if (down > 0.0) {
-    color = strand(ray, p, span);
+    color = strand(ray, p, span, pixel);
   } else {
     color = skyLight(ray, pixel);
   }
