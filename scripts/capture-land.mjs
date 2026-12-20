@@ -1,10 +1,13 @@
-// Run from the repository root on the GPU host. Pass a scratch directory
-// to keep every pair for visual inspection, in the order below, first then next.
+// Run from the repository root on the GPU host with a fresh scratch directory.
+// node scripts/capture-land.mjs DIR high
+// node scripts/capture-land.mjs DIR medium
+// node scripts/capture-land.mjs DIR low
+// node scripts/capture-land.mjs DIR         # validate all tiers and publish
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import sharp from "sharp";
 
 const studies = [
@@ -25,12 +28,15 @@ const views = [
   ["storm", "clouds=overcast&wind=24"],
 ];
 
-function capture(tier, batch, out) {
-  const paths = batch.flatMap(([, query, time = 12]) =>
+function pathsFor(tier, batch) {
+  return batch.flatMap(([, query, time = 12]) =>
     [time, time + 1 / 30].map(
       (t) => `/index.html?${query}&t=${t}&seed=1&tier=${tier}`,
     ),
   );
+}
+
+function capture(tier, paths, out) {
   const result = execFileSync(
     process.execPath,
     [
@@ -43,14 +49,21 @@ function capture(tier, batch, out) {
     ],
     { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: 300_000 },
   );
-  const { adapter, shots } = JSON.parse(result);
-  console.log("GPU", adapter, tier, out);
+  return JSON.parse(result);
+}
+
+function checkBatch({ adapter, shots }, paths, out, recording) {
+  console.log("GPU", adapter, out);
+  assert.ok(adapter.vendor || adapter.architecture || adapter.description);
   assert.equal(shots.length, paths.length);
   for (const [i, shot] of shots.entries()) {
     assert.equal(shot.path, paths[i]);
+    assert.equal(shot.file, join(out, `0${i}-1920x1080.png`));
     assert.deepEqual(shot.console, [], shot.path);
+    const digest = createHash("sha256").update(readFileSync(shot.file)).digest("hex");
+    if (recording) shot.digest = digest;
+    else assert.equal(shot.digest, digest, shot.file);
   }
-  return shots;
 }
 
 async function pixels(file) {
@@ -82,39 +95,58 @@ async function compare(name, first, next) {
   if (sky) assert.ok(peak <= 2, `${name} sky changed by ${peak} levels`);
 }
 
-const work = process.argv[2] ?? mkdtempSync(join(tmpdir(), "land-"));
+const [dir, requested] = process.argv.slice(2);
+const tiers = ["high", "medium", "low"];
+assert.ok(dir && process.argv.length <= 4, "expected DIR [high|medium|low]");
+if (requested !== undefined) assert.ok(tiers.includes(requested));
+const work = resolve(dir);
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const frames = new Map();
-try {
-  for (const tier of ["high", "medium", "low"]) {
-    for (let start = 0; start < views.length; start += 4) {
-      const batch = views.slice(start, start + 4);
-      const shots = capture(tier, batch, join(work, tier, String(start)));
-      for (const [i, [name]] of batch.entries()) {
-        const first = shots[2 * i].file;
-        await compare(name, first, shots[2 * i + 1].file);
-        if (tier === "high") frames.set(name, first);
-      }
-    }
-    if (tier === "high") {
-      const misses = [];
-      for (const [name] of studies) {
-        const result = spawnSync(
-          process.execPath,
-          ["scripts/look.mjs", "measure", name, frames.get(name)],
-          { stdio: "inherit" },
-        );
-        if (result.error) throw result.error;
-        if (result.status !== 0) misses.push(name);
-      }
-      assert.deepEqual(misses, [], "photographic measurements failed");
+for (const tier of requested ? [requested] : tiers) {
+  const root = join(work, tier);
+  const manifest = join(root, "shots.json");
+  let batches = [];
+  if (requested) {
+    mkdirSync(work, { recursive: true });
+    mkdirSync(root); // Never reuse a partial capture or an old manifest.
+  } else {
+    const record = JSON.parse(readFileSync(manifest, "utf8"));
+    assert.equal(record.revision, revision);
+    batches = record.batches;
+    assert.equal(batches.length, views.length / 4);
+  }
+  for (let start = 0; start < views.length; start += 4) {
+    const batch = views.slice(start, start + 4);
+    const paths = pathsFor(tier, batch);
+    const out = join(root, String(start));
+    if (requested) batches.push(capture(tier, paths, out));
+    const result = batches[start / 4];
+    checkBatch(result, paths, out, requested);
+    for (const [i, [name]] of batch.entries()) {
+      const first = result.shots[2 * i].file;
+      const next = result.shots[2 * i + 1].file;
+      await compare(name, first, next);
+      frames.set(`${tier}/${name}.png`, first);
+      frames.set(`${tier}/${name}-next.png`, next);
     }
   }
+  if (requested) writeFileSync(manifest, JSON.stringify({ revision, batches }));
+}
+
+if (!requested) {
+  const misses = [];
+  for (const [name] of studies) {
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/look.mjs", "measure", name, frames.get(`high/${name}.png`)],
+      { stdio: "inherit" },
+    );
+    if (result.error) throw result.error;
+    if (result.status !== 0) misses.push(name);
+  }
+  assert.deepEqual(misses, [], "photographic measurements failed");
 
   const out = "docs/frames/land";
-  mkdirSync(out, { recursive: true });
-  for (const [name] of studies) {
-    copyFileSync(frames.get(name), join(out, `${name}.png`));
-  }
-} finally {
-  if (!process.argv[2]) rmSync(work, { recursive: true, force: true });
+  for (const tier of tiers) mkdirSync(join(out, tier), { recursive: true });
+  for (const [path, file] of frames) copyFileSync(file, join(out, path));
 }
