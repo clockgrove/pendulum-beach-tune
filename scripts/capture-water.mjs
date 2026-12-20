@@ -98,6 +98,34 @@ function motion(a, b, [left, top, right, bottom]) {
   return { meanChange, maxDrift, flashFraction, pass };
 }
 
+// Across the windy-sea breaker foot, horizontal compression of the foam
+// raises vertical contrast relative to horizontal contrast. Compare adjacent
+// strips so gradual foreshortening doesn't register as a seam.
+function breakerSeam(frame) {
+  function contrast(top) {
+    let vertical = 0;
+    let horizontal = 0;
+    for (let y = top; y < top + 10; y++) {
+      for (let x = 340; x < 1340; x++) {
+        const green = (y * width + x) * 3 + 1;
+        vertical += Math.abs(frame[green + width * 3] - frame[green - width * 3]);
+        horizontal += Math.abs(frame[green + 3] - frame[green - 3]);
+      }
+    }
+    return horizontal && vertical ? vertical / horizontal : null;
+  }
+
+  let maxJump = 0;
+  for (let y = 550; y <= 630; y++) {
+    const above = contrast(y - 10);
+    const below = contrast(y);
+    if (above === null || below === null) return { missingContrast: y, pass: false };
+    maxJump = Math.max(maxJump, below / above);
+  }
+  // The visible crease raised this ratio by 43–100% in the six study frames.
+  return { maxJump, pass: maxJump <= 1.4 };
+}
+
 const failures = [];
 for (const tier of ["high", "medium", "low"]) {
   for (const [name, query, time, water] of views) {
@@ -106,6 +134,13 @@ for (const tier of ["high", "medium", "low"]) {
       for (const row of measure(studies[name], { data: a, width, height })) {
         console.log(name, JSON.stringify(row));
         if (!row.pass) failures.push(`${name} ${row.name}`);
+      }
+    }
+    if (name === "windy-sea") {
+      for (const [i, frame] of [a, b].entries()) {
+        const seam = breakerSeam(frame);
+        console.log(name, tier, "breaker seam", i, JSON.stringify(seam));
+        if (!seam.pass) failures.push(`${name} ${tier} breaker seam frame ${i}`);
       }
     }
     const pair = motion(a, b, water);

@@ -48,22 +48,15 @@ fn apronWater(p: vec3f, width: f32, sheetWidth: f32) -> vec3f {
 }
 
 // Carry froth down the face before it joins the slower sheet.
-fn breakerWater(p: vec3f, lip: vec2f, apron: f32, width: f32, sheetWidth: f32) -> vec3f {
-  let spread = 1.25 + 1.45 * clamp(lip.y, 0.0, 1.0);
-  let runout = smoothstep(-0.2, spread, apron - p.y);
-  var wash = vec3f(0.0);
-  if (runout > 0.0) {
-    wash = apronWater(p, width, sheetWidth);
-    if (runout == 1.0) { return wash; }
-  }
+fn breakerWater(p: vec3f, lip: vec2f, width: f32) -> vec3f {
   let t = view.frame.z;
   let uv = vec2f(p.z - 0.56 * t - 0.34 * p.y,
-                 lip.x - p.y + apron - 1.52 * t);
+                 lip.x - p.y - 1.52 * t);
   let drift = detail(uv * vec2f(1.2, 1.04), width);
   let q = uv + vec2f(0.35 * drift, 0.19 * detail(uv.yx * 1.85, width * 1.85));
   let eddies = detail(q * vec2f(3.0, 4.5), width * 4.5);
   let folds = detail((q + 0.054 * eddies) * 15.0, width * 15.0);
-  let bubbles = noise(uv * 79.0, mix(width, sheetWidth, runout) * 79.0);
+  let bubbles = noise(uv * 79.0, width * 79.0);
   let boils = 0.36 * drift + 0.27 * eddies + 0.10 * folds;
   let depth = lip.x - p.y;
   let shallow = smoothstep(0.31, 0.94, p.y / lip.x + boils * 0.5);
@@ -74,12 +67,11 @@ fn breakerWater(p: vec3f, lip: vec2f, apron: f32, width: f32, sheetWidth: f32) -
   let reflection = vec3f(0.11, 0.22, 0.29) + 0.35 * folds + 0.16 * eddies;
   let run = smoothstep(0.09, 0.63, 0.709 - p.y + boils);
   let spill = smoothstep(0.58, 1.22, lip.y + 1.55 * boils + 0.02 * depth);
-  let air = mix(max(run, spill), 0.49, smoothstep(-0.15, 1.7, apron - p.y + boils));
+  let air = mix(max(run, spill), 0.49, smoothstep(-0.15, 1.7, boils - p.y));
   let froth = smoothstep(0.28, 0.47, air + 1.3 * boils + 0.23 * bubbles);
   let white = vec3f(0.876, 0.885, 0.897) - 0.053 * run
             + 0.42 * folds + 0.53 * bubbles + 0.105 * drift;
-  let front = mix(mix(water, reflection, run), white, froth);
-  return mix(front, wash, runout);
+  return mix(mix(water, reflection, run), white, froth);
 }
 
 fn surfLight(p: vec3f, width: f32) -> vec3f {
@@ -144,16 +136,26 @@ fn windSurf(ray: vec3f, pixel: f32, distance: f32, color: vec3f) -> vec3f {
     if (top > 2.5) { continue; }
     let weight = energy * smoothstep(0.05, 0.32, -ray.x)
                * smoothstep(0.0, 0.5, range) * (1.0 - smoothstep(80.0, 96.0, range));
-    let base = eye().x + ray.x * limit - x;
-    let apron = max(0.0, base - 0.6 * lip.x);
+    let sheet = eye() + sea * ray;
+    let apron = sheet.x - x - 0.6 * lip.x;
     if (top < width && apron < 10.0) {
       let slope = ray.x + 0.6 * ray.y;
       let hit = (x + 0.6 * (lip.x - eye().y) - eye().x) / min(slope, -0.001);
-      let p = eye() + min(limit, hit) * ray;
       if (hit > 0.0 && (hit <= limit || limit == sea)) {
-        let footprint = pixel * min(hit, limit);
-        let sheetWidth = footprint / max(0.05, -ray.y);
-        let water = breakerWater(p, lip, apron, footprint, sheetWidth) * surfLight(p, footprint);
+        // Extend each projection across the toe. Clipping either texture at
+        // the nearer hit would turn the streaks abruptly at the waterline.
+        let spread = 1.25 + 1.45 * clamp(lip.y, 0.0, 1.0);
+        let runout = smoothstep(-spread, spread, apron);
+        var water = vec3f(0.0);
+        if (runout < 1.0) {
+          water = breakerWater(eye() + hit * ray, lip, pixel * hit);
+        }
+        if (runout > 0.0) {
+          let sheetWidth = pixel * sea / max(0.05, -ray.y);
+          water = mix(water, apronWater(sheet, pixel * sea, sheetWidth), runout);
+        }
+        let visible = min(limit, hit);
+        water *= surfLight(eye() + visible * ray, pixel * visible);
         let mask = (1.0 - smoothstep(-width, width, top)) * (1.0 - smoothstep(5.5, 10.0, apron));
         result = mix(result, dusk(water, vec3f(0.014, 0.035, 0.071)), weight * mask);
       }
