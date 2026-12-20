@@ -36,31 +36,106 @@ function seedValue(text) {
 }
 
 const seed = seedValue(params.get("seed") ?? "1");
-const wind = Math.max(0, Math.min(30, numberParam("wind", 7)));
-const direction = ((numberParam("direction", 0) % 360) * Math.PI) / 180;
-const studies = new Map([
+const standingHeight = 1.65;
+const causticsCamera = {
+  x: -1.567,
+  y: standingHeight,
+  z: 8.3885,
+  yaw: -Math.PI / 2,
+  pitch: -1.25,
+  scale: 1.5,
+  crouched: true,
+};
+const shoreStudies = new Map([
   ["barnacles", colonyCamera],
+  ["caustics", causticsCamera],
   ["dry-sand-ripples", dryCamera],
   ["shore-detail", detailCamera],
   ["wet-rocks", wetCamera],
 ]);
-const study = studies.get(params.get("study"));
-const view = study ? null : params.get("view");
-const swell = view === "sea" || view === "golden-swell";
-const preset = view === "open-sea-glitter" ? 2 : swell ? 1 : 0;
-const camera = study ?? {
-  x: 0,
-  y: 1.65,
+const offshore = -Math.PI / 2;
+const studies = new Map([
+  [
+    "golden-swell",
+    { preset: 1, yaw: offshore, pitch: -0.067, clouds: "scattered" },
+  ],
+  [
+    "open-sea-glitter",
+    { preset: 2, yaw: offshore, pitch: -0.162, clouds: "scattered" },
+  ],
+  [
+    "cloud-shadows",
+    { preset: 3, yaw: offshore, pitch: -0.74, height: 480, clouds: "scattered" },
+  ],
+  [
+    "overcast",
+    { preset: 4, x: 32, yaw: -0.94, pitch: 0.029, clouds: "overcast" },
+  ],
+  ["sky-golden-hour", { preset: 5, yaw: offshore, pitch: 0.039 }],
+]);
+const shoreCamera = shoreStudies.get(params.get("study"));
+const view = shoreCamera ? null : params.get("view");
+const study = studies.get(view === "sea" ? "golden-swell" : view);
+const preset = study?.preset ?? 0;
+const x = study?.x ?? 0;
+const camera = shoreCamera ?? {
+  x,
+  y: bedHeight(x, 0) + (study?.height ?? standingHeight),
   z: 0,
-  yaw: preset ? -Math.PI / 2 : 0,
-  pitch: [-0.1, -0.067, -0.162][preset],
+  yaw: study?.yaw ?? 0,
+  pitch: study?.pitch ?? -0.1,
   scale: 0.96,
 };
 const pose = { ...camera };
 let crouched = false;
+const cloudTypes = ["clear", "scattered", "overcast"];
+const clouds = params.get("clouds");
+const weather = {
+  sun: Math.max(0, Math.min(1, numberParam("sun", 1))),
+  clouds: cloudTypes.includes(clouds) ? clouds : (study?.clouds ?? "clear"),
+  wind: Math.max(0, Math.min(30, numberParam("wind", 7))),
+  direction: ((numberParam("direction", 0) % 360) * Math.PI) / 180,
+};
 let dirty = true;
 let running = true;
 window.beachReady = false;
+
+function setCrouched(low) {
+  crouched = low;
+  pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
+  crouch.setAttribute("aria-pressed", String(low));
+  crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
+  dirty = true;
+}
+if (camera.crouched) setCrouched(true);
+
+function bindWeather(redraw) {
+  const sun = document.querySelector("#sun");
+  const cover = document.querySelector("#clouds");
+  const wind = document.querySelector("#wind");
+  const sunlight = document.querySelector("#sunlight");
+  const speed = document.querySelector("#speed");
+
+  sun.value = weather.sun;
+  cover.value = weather.clouds;
+  wind.value = weather.wind;
+
+  function describe() {
+    const percent = Math.round(weather.sun * 100);
+    sunlight.textContent =
+      percent === 100 ? "Golden hour" : percent === 0 ? "Dusk" : percent + "%";
+    speed.textContent = Number(weather.wind.toFixed(1)) + " m/s";
+    sun.setAttribute("aria-valuetext", sunlight.textContent);
+    wind.setAttribute("aria-valuetext", speed.textContent);
+  }
+  describe();
+
+  document.querySelector("#weather").oninput = ({ target }) => {
+    weather[target.id] = target === cover ? cover.value : target.valueAsNumber;
+    describe();
+    redraw();
+  };
+}
 
 function look(dx, dy) {
   pose.yaw += dx;
@@ -110,20 +185,15 @@ function bindCamera() {
     };
   }
 
-  crouch.onclick = () => {
-    crouched = !crouched;
-    pose.y = crouched ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
-    crouch.setAttribute("aria-pressed", String(crouched));
-    crouch.querySelector("span").textContent = crouched ? "Stand" : "Crouch";
-    dirty = true;
-  };
+  crouch.onclick = () => setCrouched(!crouched);
 
   window.onkeydown = (event) => {
     if (
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
-      event.target === quality
+      event.target instanceof HTMLSelectElement ||
+      event.target instanceof HTMLInputElement
     )
       return;
     if (event.code === "KeyC" && !event.repeat) crouch.click();
@@ -169,17 +239,28 @@ async function renderer(device) {
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertexMain" },
-    fragment: { module, entryPoint: "fragmentMain", targets: [{ format }] },
+    fragment: {
+      module,
+      entryPoint: "fragmentMain",
+      constants: { eyeX: camera.x, lensScale: camera.scale },
+      targets: [{ format }],
+    },
   });
   const values = new Float32Array(16);
+  const sky = new Float32Array(4);
   const buffer = device.createBuffer({
     size: values.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
-  const simulation = createSwash({ wind, direction, seed });
+  const skyBuffer = device.createBuffer({
+    size: sky.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  let wind = weather.wind;
+  let simulation = createSwash({ wind, direction: weather.direction, seed });
   let seconds = frozen ? time : 0;
   let cameraZ = pose.z;
-  const field = simulation.frame(seconds, cameraZ);
+  let field = simulation.frame(seconds, cameraZ);
   const size = [field.width, field.height];
   function texture(format) {
     return device.createTexture({
@@ -193,6 +274,7 @@ async function renderer(device) {
   const water = new Float16Array(field.data.length);
   const bed = new Float16Array(field.bed.length);
   function upload() {
+    window.beachSwash = field;
     water.set(field.data);
     for (let i = 0; i < bed.length; i++) {
       // Dry rock peaks would lift adjacent water during bilinear filtering.
@@ -207,7 +289,6 @@ async function renderer(device) {
     device.queue.writeTexture({ texture: terrain }, bed, { bytesPerRow: field.width * 2 }, size);
   }
   upload();
-  window.beachSwash = field;
   const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
@@ -216,8 +297,10 @@ async function renderer(device) {
       { binding: 2, resource: flow.createView() },
       { binding: 3, resource: sampler },
       { binding: 4, resource: terrain.createView() },
+      { binding: 5, resource: { buffer: skyBuffer } },
     ],
   });
+  let drift = 0;
   return (nextTime, tier, timestampWrites) => {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -230,10 +313,19 @@ async function renderer(device) {
     if (!dirty && frozen && canvas.width === w && canvas.height === h) return;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
-    if (nextTime !== seconds || pose.z !== cameraZ) {
+    // Integrate live wind so changing speed keeps the clouds in place.
+    drift = frozen
+      ? time * weather.wind
+      : drift + (nextTime - seconds) * weather.wind;
+    const windChanged = wind !== weather.wind;
+    if (windChanged) {
+      wind = weather.wind;
+      simulation = createSwash({ wind, direction: weather.direction, seed });
+    }
+    if (windChanged || nextTime !== seconds || pose.z !== cameraZ) {
       seconds = nextTime;
       cameraZ = pose.z;
-      simulation.frame(seconds, cameraZ);
+      field = simulation.frame(seconds, cameraZ);
       upload();
     }
     values.set([
@@ -245,15 +337,22 @@ async function renderer(device) {
       pose.pitch,
       pose.y,
       pose.z,
-      pose.x,
-      pose.scale,
+      Number(crouched),
+      0,
       field.x,
       field.z,
-      wind,
-      direction,
+      weather.wind,
+      weather.direction,
       preset === 0 && crouched ? -1 : preset,
       tiers.indexOf(tier),
     ]);
+    sky.set([
+      1 - weather.sun,
+      cloudTypes.indexOf(weather.clouds),
+      drift * Math.cos(weather.direction),
+      drift * Math.sin(weather.direction),
+    ]);
+    device.queue.writeBuffer(skyBuffer, 0, sky);
     device.queue.writeBuffer(buffer, 0, values);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
@@ -410,6 +509,13 @@ async function start() {
         : Math.round(fps) + " fps · " + frameMs.toFixed(1) + " ms";
   }
 
+  bindWeather(() => {
+    dirty = true;
+    if (frozen) {
+      generation++;
+      window.beachReady = false;
+    }
+  });
   quality.onchange = () => {
     const before = controller.tier;
     controller.select(quality.value);
