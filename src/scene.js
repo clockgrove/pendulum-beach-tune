@@ -884,7 +884,11 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let warp = vec2f(eddy, froth) * 0.013;
     let cells = cellWalls((material + warp) * 31.0, footprint * 31.0, 0.0);
     let fine = detail((material + warp) * 68.0, footprint * 68.0);
-    let lace = eddy * 0.61 + fine * 0.58 + cells * 0.62 + pores * 0.18;
+    // The thin tongue carries its eddies with it. In deeper wash they
+    // turn over with the local flow while the bubble walls still advect.
+    let turnover = smoothstep(0.04, cellSize, depth);
+    let patches = mix(0.61 * eddy + 0.62 * cells, 0.72 * froth + 0.52 * cells, turnover);
+    let lace = patches + fine * 0.58 + pores * 0.18;
     let bridge = smoothstep(0.0, 0.065, edge + 0.14 * lace);
     let trail = bridge * (1.0 - smoothstep(0.06, reach, edge));
     // As the sheet loses air, the thin centres pop before the walls.
@@ -916,7 +920,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   }
   if (depth < 0.005 && continuation < 1.0) {
     let exposed = (1.0 - smoothstep(0.003, 0.005, depth)) * (1.0 - continuation);
-    let coverage = exposed * strandedFoam(p, footprint);
+    let coverage = exposed * strandedFoam(q, width);
     if (coverage > 0.0) {
       // Blend the bright bubbles and darker sand in approximate linear light.
       let white = mix(vec3f(0.826, 0.844, 0.91), vec3f(0.96, 0.91, 0.82), direct);
@@ -975,25 +979,32 @@ fn cameraEye() -> vec3f {
   return eye;
 }
 
+fn historyWeights(cell: vec2f) -> vec4f {
+  let f = fract(cell);
+  return vec4f(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4f(f.yy, 1.0 - f.yy);
+}
+
 fn sampleHistory(p: vec2f, wet: bool) -> History {
+  // The retreat line belongs to the bed even when the ray first hits water.
+  let bank = select(p, bedPixel.point.xz, bedPixel.span.x > 0.0);
+  let bedCell = (bank - view.lens.zw) / cellSize;
   let cell = (p - view.lens.zw) / cellSize;
   let grid = vec2f(textureDimensions(swashHistory));
   // Gather at the quad centre so sampler rounding never switches the
   // four corners before the bilinear weights wrap to the next cell.
-  let centre = (floor(cell) + 1.0) / grid;
-  let f = fract(cell);
-  let weights = vec4f(1.0 - f.x, f.x, f.x, 1.0 - f.x) * vec4f(f.yy, 1.0 - f.yy);
-  let reach = textureGather(2, swashHistory, swashSampler, centre);
-  let strength = textureGather(3, swashHistory, swashSampler, centre);
+  let bedCentre = (floor(bedCell) + 1.0) / grid;
+  let reach = textureGather(2, swashHistory, swashSampler, bedCentre);
+  let strength = textureGather(3, swashHistory, swashSampler, bedCentre);
   let uv = (cell + 0.5) / grid;
   let displacement = textureSampleLevel(swashHistory, swashSampler, uv, 0).xy;
-  var record = History(displacement, reach, strength, weights);
+  var record = History(displacement, reach, strength, historyWeights(bedCell));
   if (!wet) { return record; }
   // Interpolate displacement only between wet samples. Mixing in zero
   // from a dry neighbour would squeeze metres of lace into one cell.
+  let centre = (floor(cell) + 1.0) / grid;
   let depth = textureGather(0, swash, swashSampler, centre);
   if (all(depth >= vec4f(0.01))) { return record; }
-  let water = weights * smoothstep(vec4f(0.0), vec4f(0.01), depth);
+  let water = historyWeights(cell) * smoothstep(vec4f(0.0), vec4f(0.01), depth);
   let dx = textureGather(0, swashHistory, swashSampler, centre);
   let dz = textureGather(1, swashHistory, swashSampler, centre);
   record.displacement = vec2f(dot(water, dx), dot(water, dz)) / max(0.0001, dot(water, vec4f(1.0)));
