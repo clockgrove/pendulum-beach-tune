@@ -1,5 +1,9 @@
 import { sceneShader } from "./scene.js";
-import { QualityController, isSoftwareAdapter } from "./quality.js";
+import {
+  QualityController,
+  displayPeriod,
+  isSoftwareAdapter,
+} from "./quality.js";
 
 const canvas = document.querySelector("#beach");
 const controls = document.querySelector("#controls");
@@ -124,18 +128,6 @@ function bindCamera() {
   };
 }
 
-async function displayPeriod() {
-  // Sample the unloaded display before a slow first draw can bias the target.
-  const samples = [];
-  let last = await new Promise(requestAnimationFrame);
-  while (samples.length < 9) {
-    const now = await new Promise(requestAnimationFrame);
-    samples.push(now - last);
-    last = now;
-  }
-  return samples.sort((a, b) => a - b)[4] || 1000 / 60;
-}
-
 async function renderer(device) {
   const context = canvas.getContext("webgpu");
   const format = navigator.gpu.getPreferredCanvasFormat();
@@ -216,11 +208,15 @@ async function start() {
   const device = await adapter.requestDevice();
   device.lost.then(stop);
   device.onuncapturederror = (event) => stop(event.error);
-  const [draw, targetMs] = await Promise.all([
+  const [draw, { targetMs }] = await Promise.all([
     renderer(device),
     displayPeriod(),
   ]);
-  const controller = new QualityController({ software, targetMs });
+  const controller = new QualityController({
+    software,
+    targetMs: targetMs || 1000 / 60,
+    frozen,
+  });
   if (software) {
     for (const option of quality.options) {
       option.disabled = ["medium", "high"].includes(option.value);
@@ -292,6 +288,13 @@ async function start() {
           const average = controller.sample(ms);
           if (before !== controller.tier || average !== undefined) {
             updateStats(average);
+          }
+          if (controller.needsCalibration) {
+            const display = await displayPeriod();
+            if (!running) return;
+            if (controller.recalibrate(display.targetMs)) updateStats();
+            now = display.now;
+            previous = undefined;
           }
         }
       }

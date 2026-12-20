@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { QualityController, isSoftwareAdapter } from "../src/quality.js";
+import {
+  QualityController,
+  displayPeriod,
+  isSoftwareAdapter,
+} from "../src/quality.js";
 
 function frames(controller, count, ms) {
   for (let i = 0; i < count; i++) controller.sample(ms);
@@ -96,6 +100,19 @@ test("fallback and known software adapters stay low even after a manual override
   }
 });
 
+test("slow software and manual draws still report live frame times", () => {
+  for (const software of [true, false]) {
+    const quality = new QualityController({ software, targetMs: 10 });
+    if (!software) quality.select("high");
+    assert.equal(quality.sample(200), undefined);
+    assert.equal(quality.sample(0), undefined);
+    assert.equal(quality.sample(1000), 1000);
+    assert.equal(quality.sample(1500), 1500);
+    assert.equal(quality.tier, software ? "low" : "high");
+    assert.equal(quality.needsCalibration, false);
+  }
+});
+
 test("timing windows contain only frames from the displayed tier", () => {
   const quality = new QualityController({ software: false, targetMs: 10 });
   frames(quality, 99, 20);
@@ -111,4 +128,123 @@ test("timing windows contain only frames from the displayed tier", () => {
   assert.equal(quality.sample(25), undefined);
   quality.select("auto");
   assert.equal(quality.sample(25), 25);
+});
+
+test("recurring stalls cost missed refreshes within and across windows", () => {
+  const targetMs = 1000 / 60;
+  for (const spacing of [30, 60]) {
+    const quality = new QualityController({ software: false, targetMs });
+    let mediumFrames = 0;
+    for (let i = 1; i <= 1200; i++) {
+      const stall = quality.tier === "high" && i % spacing === 0;
+      quality.sample(stall ? 150 : targetMs);
+      assert.equal(quality.needsCalibration, false);
+      if (i === 2 * spacing) assert.equal(quality.tier, "medium");
+      assert.notEqual(quality.tier, "low");
+      if (quality.tier === "medium") mediumFrames++;
+    }
+    assert.ok(mediumFrames >= 900);
+  }
+});
+
+test("a stall is isolated again after time, interruption, mode or tier change", () => {
+  for (const reset of ["time", "interruption", "mode", "tier"]) {
+    const quality = new QualityController({ software: false, targetMs: 10 });
+    frames(quality, 99, 10);
+    quality.sample(200);
+    assert.equal(quality.tier, "high");
+    if (reset === "time") frames(quality, 200, 10);
+    if (reset === "interruption") quality.sample(1000);
+    if (reset === "mode") {
+      quality.select("high");
+      quality.select("auto");
+    }
+    if (reset === "tier") frames(quality, 100, 20);
+    quality.sample(200);
+    frames(quality, 99, 10);
+    assert.equal(quality.tier, reset === "tier" ? "medium" : "high");
+  }
+});
+
+async function measure(quality, interval) {
+  assert.equal(quality.needsCalibration, true);
+  let callbacks = 0;
+  let now = 0;
+  const display = await displayPeriod((callback) => {
+    // A queued slow draw can delay the first unloaded interval.
+    now += ++callbacks === 2 ? 100 : interval;
+    callback(now);
+  });
+  assert.equal(callbacks, 10);
+  assert.equal(display.now, now);
+  return quality.recalibrate(display.targetMs);
+}
+
+test("unloaded cadence confirms both slower and faster displays", async () => {
+  const slow = 1000 / 60;
+  const fast = 1000 / 120;
+  const quality = new QualityController({ software: false, targetMs: fast });
+  for (const interval of [slow, fast]) {
+    frames(quality, 12, interval);
+    assert.equal(await measure(quality, interval), true);
+    frames(quality, 240, interval);
+    assert.equal(quality.needsCalibration, false);
+    assert.equal(quality.tier, "high");
+  }
+  let probes = 0;
+  for (let i = 0; i < 1200; i++) {
+    quality.sample(slow);
+    if (quality.needsCalibration) {
+      assert.equal(await measure(quality, fast), false);
+      probes++;
+    }
+  }
+  assert.equal(quality.tier, "low");
+  assert.equal(probes, 1);
+});
+
+test("a display change resets timing, load and failed upshift delays", async () => {
+  const quality = new QualityController({ software: false, targetMs: 10 });
+  frames(quality, 100, 20);
+  frames(quality, 300, 10);
+  assert.equal(quality.tier, "high");
+  frames(quality, 100, 20);
+  assert.equal(quality.tier, "medium");
+  frames(quality, 12, 20);
+  assert.equal(await measure(quality, 20), true);
+  for (let i = 0; i < 19; i++) assert.equal(quality.sample(20), undefined);
+  assert.equal(quality.sample(20), 20);
+  frames(quality, 129, 20);
+  assert.equal(quality.tier, "medium");
+  quality.sample(20);
+  assert.equal(quality.tier, "high");
+});
+
+test("interruptions and manual selection discard a pending calibration", () => {
+  const quality = new QualityController({ software: false, targetMs: 10 });
+  frames(quality, 12, 20);
+  assert.equal(quality.needsCalibration, true);
+  quality.sample(0);
+  assert.equal(quality.recalibrate(20), false);
+  frames(quality, 12, 20);
+  assert.equal(quality.needsCalibration, true);
+  quality.select("medium");
+  assert.equal(quality.recalibrate(20), false);
+  frames(quality, 100, 20);
+  assert.equal(quality.needsCalibration, false);
+});
+
+test("frozen Auto immediately restores the adapter's starting tier", () => {
+  for (const software of [true, false]) {
+    const quality = new QualityController({
+      software,
+      targetMs: 10,
+      frozen: true,
+    });
+    quality.select("low");
+    assert.equal(quality.tier, "low");
+    quality.select("auto");
+    assert.equal(quality.automatic, true);
+    assert.equal(quality.tier, software ? "low" : "high");
+  }
 });

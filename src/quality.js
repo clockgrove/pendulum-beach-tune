@@ -1,6 +1,8 @@
 const tiers = ["low", "medium", "high"];
 const firstProbe = 3;
 const maxProbe = 120;
+const cadenceTolerance = 0.04;
+const cadenceFrames = 12;
 
 export function isSoftwareAdapter(info = {}) {
   const { vendor, architecture, device, description } = info;
@@ -12,8 +14,23 @@ export function isSoftwareAdapter(info = {}) {
   );
 }
 
+export async function displayPeriod(requestFrame = requestAnimationFrame) {
+  const samples = [];
+  let last = await new Promise(requestFrame);
+  while (samples.length < 9) {
+    const now = await new Promise(requestFrame);
+    samples.push(now - last);
+    last = now;
+  }
+  return { targetMs: samples.sort((a, b) => a - b)[4], now: last };
+}
+
 export class QualityController {
   #software;
+  #frozen;
+  #stallMemory = 0;
+  #offCadence = 0;
+  #calibrationDelayMs = 0;
   #targetMs;
   #level;
   #automatic = true;
@@ -24,11 +41,12 @@ export class QualityController {
   #timedMs = 0;
   #probeDelay = tiers.map(() => firstProbe);
 
-  constructor({ software, targetMs }) {
+  constructor({ software, targetMs, frozen = false }) {
     if (!(targetMs > 0 && Number.isFinite(targetMs))) {
       throw new RangeError("Expected a positive display interval");
     }
     this.#software = software;
+    this.#frozen = frozen;
     this.#targetMs = targetMs;
     this.#level = software ? 0 : tiers.length - 1;
   }
@@ -46,13 +64,41 @@ export class QualityController {
       throw new RangeError("Unknown tier");
     const before = this.tier;
     this.#automatic = mode === "auto";
-    if (!this.#automatic && !this.#software) this.#level = tiers.indexOf(mode);
+    if (!this.#software) {
+      if (!this.#automatic) this.#level = tiers.indexOf(mode);
+      else if (this.#frozen) this.#level = tiers.length - 1;
+    }
     if (before !== this.tier) this.#resetTiming();
     this.#probeDelay.fill(firstProbe);
     this.#reset();
   }
 
+  get needsCalibration() {
+    return this.#offCadence === cadenceFrames && this.#calibrationDelayMs === 0;
+  }
+
+  recalibrate(targetMs) {
+    // A selection or visibility change can interrupt the unloaded sample.
+    if (!this.needsCalibration) return false;
+    this.#offCadence = 0;
+    if (
+      !(targetMs > 0 && targetMs < 1000) ||
+      Math.abs(targetMs / this.#targetMs - 1) <= cadenceTolerance
+    ) {
+      // Rate-limit pauses even if sustained load takes us through several tiers.
+      this.#calibrationDelayMs = 30_000;
+      return false;
+    }
+    this.#targetMs = targetMs;
+    this.#probeDelay.fill(firstProbe);
+    this.#reset();
+    this.#resetTiming();
+    return true;
+  }
+
   #reset() {
+    this.#stallMemory = 0;
+    this.#offCadence = 0;
     this.#frames = 0;
     this.#elapsed = 0;
     this.#smoothWindows = 0;
@@ -64,10 +110,16 @@ export class QualityController {
   }
 
   sample(frameMs) {
+    if (!(frameMs > 0 && Number.isFinite(frameMs))) {
+      this.#reset();
+      this.#resetTiming();
+      return;
+    }
     const before = this.tier;
-    this.#adapt(frameMs);
+    if (frameMs >= 1000) this.#reset();
+    else this.#adapt(frameMs);
     // The interval ending on an automatic switch belongs to the old tier.
-    if (before !== this.tier || !(frameMs > 0)) {
+    if (before !== this.tier) {
       this.#resetTiming();
       return;
     }
@@ -80,15 +132,22 @@ export class QualityController {
   }
 
   #adapt(frameMs) {
-    if (this.#software || !this.#automatic) return;
-    if (!(frameMs > 0 && frameMs < 1000)) {
-      this.#reset();
-      return;
-    }
+    if (this.#software || !this.#automatic || this.#frozen) return;
+    this.#calibrationDelayMs = Math.max(0, this.#calibrationDelayMs - frameMs);
+    this.#offCadence =
+      Math.abs(frameMs / this.#targetMs - 1) > cadenceTolerance
+        ? Math.min(cadenceFrames, this.#offCadence + 1)
+        : 0;
 
-    // One display-second of samples. A lone stall costs at most one missed refresh.
-    this.#elapsed += Math.min(frameMs, 2 * this.#targetMs);
-    if (++this.#frames < Math.round(1000 / this.#targetMs)) return;
+    // Forgive one isolated stall, but count repeats across window boundaries.
+    const windowFrames = Math.round(1000 / this.#targetMs);
+    const stalled = frameMs > 2 * this.#targetMs;
+    this.#elapsed +=
+      stalled && !this.#stallMemory ? 2 * this.#targetMs : frameMs;
+    this.#stallMemory = stalled
+      ? 2 * windowFrames
+      : Math.max(0, this.#stallMemory - 1);
+    if (++this.#frames < windowFrames) return;
     const load = this.#elapsed / (this.#frames * this.#targetMs);
     this.#frames = 0;
     this.#elapsed = 0;
