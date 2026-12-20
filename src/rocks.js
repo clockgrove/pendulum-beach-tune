@@ -6,6 +6,7 @@ const cuts = [
   [0.82, 0.23, -0.52, 0.81],
   [0.29, 1, -0.21, 0.86],
   [-0.2, 0.63, 0.79, 0.82],
+  [-0.32, 1, 0.11, 0.89],
   [-1, 0.03, 0.28, 0.91],
 ];
 
@@ -38,10 +39,10 @@ export const rocks = [
   reef,
   boulder(-2.52, -0.06, 4.26, 0.68, 0.43, 0.59, 0.65),
   boulder(-1.02, 0.02, 4.08, 0.37, 0.24, 0.47, -0.45),
-  boulder(2.1, 0.12, 6.5, 1.06, 0.97, 0.78, 0.57),
+  boulder(2.1, 0.045, 6.5, 1.16, 1.13, 0.81, 0.24),
   boulder(2.96, 0.14, 6.47, 0.49, 0.57, 0.52, -1.8),
   boulder(1.55, 0.06, 5.63, 0.44, 0.31, 0.33, -0.29),
-  boulder(4.92, 0.28, 12.23, 1.44, 0.64, 1.17, -0.62),
+  boulder(4.92, 0.18, 12.23, 1.52, 0.59, 0.87, -1.31),
   boulder(-2.77, -0.1, -5.4, 0.85, 0.32, 0.61, -0.38),
   boulder(-2.82, -0.06, -4.5, 0.87, 0.32, 0.51, 0.37),
   boulder(-0.64, -0.04, -2.84, 0.24, 0.16, 0.26, 0.17),
@@ -103,7 +104,7 @@ fn rockLight(point: vec3f, footprint: f32) -> f32 {
 
 // Irregular whorls of glossy bladder wrack, with ridges down each blade.
 fn wrack(uv: vec2f, grit: f32, grain: f32) -> vec3f {
-  let p = vec2f(uv.x - uv.y * 0.35, uv.y) * vec2f(70, 31) + vec2f(grit * 0.2);
+  let p = vec2f(uv.x - uv.y * 0.35 + 0.004*sin(uv.y*113.0+uv.x*86.0), uv.y) * vec2f(70, 31) + vec2f(grit * 0.2);
   var best = 3.0;
   var blade = vec2f(0);
   var hue = 0.0;
@@ -133,7 +134,8 @@ fn wrack(uv: vec2f, grit: f32, grain: f32) -> vec3f {
 fn acorn(uv: vec2f, rock: vec3f, grain: f32, grit: f32) -> vec3f {
   // Stagger rows, then jitter both centres and shell sizes. Search nearby
   // cells so overlapping skirts and cast shadows cross cell boundaries.
-  let p = uv / 0.013;
+  let grid = uv / 0.013;
+  let p = grid + smoothstep(0.55,2.5,length(grid)) * vec2f(0.35*sin(grid.y*1.23),0.29*sin(grid.x*1.53));
   var color = rock;
   var shade = 1.0;
   var nearest = 2.0;
@@ -142,25 +144,25 @@ fn acorn(uv: vec2f, rock: vec3f, grain: f32, grit: f32) -> vec3f {
       let cell = vec2i(round(p)) + vec2i(i,j);
       let r = hash(cell);
       let v = hash(cell + vec2i(3,24));
-      let offset = vec2f(f32(cell.y & 1) * 0.38, 0) + (vec2f(r,v) - vec2f(0.5)) * 0.37;
+      let offset = vec2f(f32(cell.y & 1) * 0.24, 0) + (vec2f(r,v) - vec2f(0.5)) * 0.54;
       let center = vec2f(cell) + select(offset, vec2f(0), all(cell == vec2i(0)));
       if (length(center + vec2f(2.1,2.2)) > 3.1 + 0.84 * v) { continue; }
       let q = p - center;
-      let radius = select(0.39 + 0.18*r, 0.55, all(cell == vec2i(0)));
+      let radius = select(0.397 + 0.24*hash(cell + vec2i(17,2)), 0.55, all(cell == vec2i(0)));
       shade = min(shade, 0.39 + 0.61*smoothstep(radius, radius+0.14, length(q - vec2f(0.17,-0.14))));
       let a = atan2(q.y, q.x + 0.00001);
       let plates = cos(a*6.0 + r*4.0);
       let ribs = cos(a*28.0 + plates + grain);
-      let d = length(q) / radius + 0.065*plates + 0.035*ribs + grain*0.07;
+      let d = length(q) / radius + 0.027*plates + 0.017*ribs + grain*0.05 + 0.09*sin(2.0*a + v*6.28);
       if (d > 1.0 || d >= nearest) { continue; }
       nearest = d;
       let edge = smoothstep(0.72, 1.0, d);
       let stripe = 0.08*ribs + 0.09*plates + 0.29*grain + 0.14*grit;
-      let wall = 0.93 + stripe - edge*(0.39 + q.x - q.y);
+      let wall = 0.972 + stripe - edge*(0.35 + q.x - q.y);
       let slit = abs(dot(q, vec2f(sin(v*6.28), cos(v*6.28))) + 0.018*grit);
-      let lid = vec3f(0.43,0.42,0.36) * (0.72 + stripe + q.y)
+      let lid = vec3f(0.47,0.46,0.41) * (0.85 + stripe + q.y)
               * smoothstep(0.002,0.03,slit) * (1.0 - smoothstep(0.29,0.41,d));
-      color = mix(lid, vec3f(1.0,0.91,0.74)*wall, smoothstep(0.41,0.49,d));
+      color = mix(lid, vec3f(1.0,0.927,0.78)*wall, smoothstep(0.41,0.49,d));
     }
   }
   return select(rock * shade, color, nearest <= 1.0);
@@ -170,7 +172,9 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let n = normal / b.radii;
   let N = normalize(vec3f(n.x*b.axis.x - n.z*b.axis.y, n.y, dot(n.xz, b.axis.yx)));
   let f = pixel / max(0.15, -dot(ray,N));
-  let uv = vec2f(local.x*b.radii.x, point.y - 0.25 + (local.z + 0.83)*b.radii.z*0.61);
+  let height = clamp(0.25,b.center.y + 0.21*b.radii.y,b.center.y + 0.8*b.radii.y);
+  let wrap = (local.z + 0.83)*b.radii.z * smoothstep(0.02,0.22,height);
+  let uv = vec2f(local.x*b.radii.x, point.y - height + wrap*0.61);
   let p = point.xy + point.z*vec2f(0.43,0.77);
   let fault = detail(p * 7.0, f*7.0);
   let layers = detail(vec2f(p.x, p.y - p.x*0.22 + 0.05*fault)*vec2f(11,68), f*68.0);
@@ -179,28 +183,31 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let relief = 0.54*fault + 0.36*layers + 0.47*grit + 0.41*grain;
   let wetLine = point.y + 0.056*fault + 0.016*layers;
   let damp = smoothstep(0.186,0.242,wetLine);
-  let dry = smoothstep(0.31,0.54,wetLine);
+  let exposure = wetLine + 0.135*detail(p*2.3,f*2.3) + 0.022*point.x;
+  let dry = smoothstep(0.36,0.62,exposure);
   let lit = max(0.0,dot(N,sun) + 0.37*relief);
   let wet = vec3f(0.112,0.091,0.067);
-  let base = mix(mix(wet,vec3f(0.443,0.451,0.398),damp),vec3f(0.62,0.54,0.46),dry);
+  let base = mix(mix(wet,vec3f(0.373,0.381,0.338),damp),vec3f(0.574,0.496,0.41) * (1.0 + 0.15*b.axis.y),dry);
   let glint = pow(max(0.0, dot(reflect(ray,N),sun) + 0.06*relief), 54.0);
   var color = base * (vec3f(1.0 + relief + 0.25*N.y) + gold*lit*0.82)
             + gold*(glint*0.34 + smoothstep(0.42,0.72,relief)*0.25)*(1.0-dry);
-  let tide = smoothstep(0.17,0.24,point.y) * (1.0-smoothstep(0.38,0.46,wetLine));
+  let tide = smoothstep(-0.08,-0.01,point.y-height) * (1.0-smoothstep(0.385,0.505,wetLine));
   if (tide > 0.0) {
     let colonyDistance = length(uv + vec2f(0.026,0.025)) + 0.012*grit;
-    let weed = smoothstep(0.052,0.069,colonyDistance) * smoothstep(-0.27,0.13,0.13+fault+layers*0.4);
+    let cover = smoothstep(0.052,0.069,colonyDistance) * smoothstep(-0.27,0.13,0.13+fault+layers*0.4);
+    let weed = cover * (1.0-smoothstep(0.12,0.52,length(uv)+fault*0.3+layers*0.14));
     let visibility = 1.0-smoothstep(0.001,0.005,f);
     var living = vec3f(0.20,0.22,0.12) * (1.0+relief);
     if (visibility > 0.0) {
       living = mix(living,wrack(uv,grit,grain),visibility);
-      if (colonyDistance < 0.08) {
-        color = mix(color,acorn(uv,color,grain,grit),visibility*tide);
-      }
     }
-    color = mix(color,living,weed*tide);
+    if (colonyDistance < 0.08) {
+      let shells = mix(color,vec3f(0.57,0.51,0.43)*(1.0+relief),1.0-smoothstep(0.028,0.055,colonyDistance));
+      color = mix(color,mix(shells,acorn(uv,color,grain,grit),visibility),tide*(0.29+0.71*damp));
+    }
+    color = mix(color,living*(0.44+0.56*damp),weed*tide);
   }
-  return color * (0.56 + 0.44*smoothstep(0.0,0.09,point.y - max(point.x*0.055,0.0)));
+  return color * (0.43 + 0.57*smoothstep(0.0,0.12,point.y - max(bedHeight(point.xz),0.0)));
 }
 
 fn rockHit(eye: vec3f, ray: vec3f, limit: f32, pixel: f32) -> vec4f {
