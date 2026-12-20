@@ -173,7 +173,8 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let N = normalize(vec3f(n.x*b.axis.x - n.z*b.axis.y, n.y, dot(n.xz, b.axis.yx)));
   let f = pixel / max(0.15, -dot(ray,N));
   let height = clamp(0.25,b.center.y + 0.21*b.radii.y,b.center.y + 0.8*b.radii.y);
-  let wrap = (local.z + 0.83)*b.radii.z * smoothstep(0.02,0.22,height);
+  // Wrap the tide band onto both faces so adjoining rocks cannot bury the only colony.
+  let wrap = max(0.0, 0.83 - abs(local.z))*b.radii.z * smoothstep(0.02,0.22,height);
   let uv = vec2f((local.x - 0.24*b.axis.y)*b.radii.x, point.y - height + wrap*0.61);
   let p = point.xy + point.z*vec2f(0.43,0.77);
   let fault = detail(p * 7.0, f*7.0);
@@ -182,16 +183,20 @@ fn stoneColor(b: Boulder, local: vec3f, normal: vec3f, point: vec3f, ray: vec3f,
   let grain = noise(p*2370.0, f*2370.0);
   let relief = 0.54*fault + 0.36*layers + 0.47*grit + 0.41*grain;
   let wetLine = point.y + 0.056*fault + 0.016*layers;
-  let damp = smoothstep(0.186,0.242,wetLine);
+  // The three upper fracture planes meet at about 0.895 vertical radii.
+  // Compress the last wet-to-dry transition on barely emergent crowns.
+  let crown = b.center.y + 0.895*b.radii.y;
+  let cap = smoothstep(0.90,0.99,point.y / crown + 0.035*fault + 0.01*layers);
+  let damp = max(cap,smoothstep(0.186,0.242,wetLine));
   let exposure = wetLine + 0.135*detail(p*2.3,f*2.3) + 0.022*point.x;
-  let dry = smoothstep(0.36,0.62,exposure);
+  let dry = max(cap,smoothstep(0.36,0.62,exposure));
   let lit = max(0.0,dot(N,sun) + 0.37*relief);
   let wet = vec3f(0.112,0.091,0.067);
   let base = mix(mix(wet,vec3f(0.373,0.381,0.338),damp),vec3f(0.574,0.496,0.41) * (1.0 + 0.15*b.axis.y),dry);
   let glint = pow(max(0.0, dot(reflect(ray,N),sun) + 0.06*relief), 54.0);
   var color = base * (vec3f(1.0 + relief + 0.25*N.y) + gold*lit*0.82)
             + gold*(glint*0.34 + smoothstep(0.42,0.72,relief)*0.25)*(1.0-dry);
-  let tide = smoothstep(-0.08,-0.01,point.y-height) * (1.0-smoothstep(0.385,0.505,wetLine));
+  let tide = (1.0-cap) * smoothstep(-0.08,-0.01,point.y-height) * (1.0-smoothstep(0.385,0.505,wetLine));
   if (tide > 0.0) {
     let colonyDistance = length(uv + vec2f(0.026,0.025)) + 0.012*grit;
     let visibility = 1.0-smoothstep(0.001,0.005,f);
