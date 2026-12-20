@@ -260,7 +260,7 @@ async function renderer(device) {
   let simulation = createSwash({ wind, direction: weather.direction, seed });
   let seconds = frozen ? time : 0;
   let cameraZ = pose.z;
-  let field = simulation.frame(seconds, cameraZ);
+  let field = simulation.frame(seconds, cameraZ, frozen);
   const size = [field.width, field.height];
   function texture(format) {
     return device.createTexture({
@@ -325,7 +325,7 @@ async function renderer(device) {
     if (windChanged || nextTime !== seconds || pose.z !== cameraZ) {
       seconds = nextTime;
       cameraZ = pose.z;
-      field = simulation.frame(seconds, cameraZ);
+      field = simulation.frame(seconds, cameraZ, frozen);
       upload();
     }
     values.set([

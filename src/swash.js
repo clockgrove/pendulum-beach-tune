@@ -71,24 +71,58 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
   let tick;
   let speed = 5;
 
-  // Keep the original solved window and one adjacent replay while time
-  // stands still. Use the middle half of each replay, away from its walls.
+  // Anchor replays to the original grid. Keep only the neighbours used by
+  // the current window, so walking farther never grows the replay cache.
   let frozen;
-  function frozenRow(row) {
-    const offset = row - frozen.row;
-    if (offset >= 0 && offset < height) return [frozen.data, offset * width * 4];
-    const start = frozen.row + Math.floor(offset / (height / 2)) * (height / 2) - height / 4;
-    if (frozen.start !== start) {
-      const replay = createSwash({ wind, direction, seed });
-      frozen.replay = replay.frame(frozen.seconds, (start + cameraRow) * spacing).data;
-      frozen.start = start;
+  function frozenWindow(row, seconds) {
+    const origin = Math.round(result.z / spacing);
+    frozen ??= { row: origin, data: data.slice(), tiles: new Map() };
+    const tiles = new Map();
+    const side = Math.sign(row - frozen.row);
+    const stride = height / 2;
+    function tile(start) {
+      if (start === frozen.row) return frozen.data;
+      if (!tiles.has(start)) {
+        const cached = frozen.tiles.get(start);
+        tiles.set(start, cached ?? createSwash({ wind, direction, seed })
+          .frame(seconds, (start + cameraRow) * spacing).data);
+      }
+      return tiles.get(start);
     }
-    return [frozen.replay, (row - start) * width * 4];
+    for (let r = 0; r < height; r++) {
+      const world = row + r;
+      const distance = side * (world - frozen.row - stride);
+      const step = Math.max(0, Math.floor(distance / stride));
+      const start = frozen.row + side * step * stride;
+      const a = tile(start);
+      // Retain the central half and cross-fade into the next interior
+      // before the final eight rows affected most by the side wall.
+      const t = Math.min(1, Math.max(0, (distance - step * stride - stride / 2) / (stride / 2 - 8)));
+      const blend = t * t * (3 - 2 * t);
+      const next = start + side * stride;
+      const b = blend ? tile(next) : a;
+      for (let col = 0; col < width; col++) {
+        const i = r * width + col;
+        const j = ((world - start) * width + col) * 4;
+        const k = blend ? ((world - next) * width + col) * 4 : j;
+        // Mix conserved quantities so a dry cell adds no momentum or foam.
+        const left = a[j] * (1 - blend);
+        const right = b[k] * blend;
+        const h = left + right;
+        result.inflow += (h - depth[i]) * spacing * spacing;
+        bed[i] = ground(x + col * spacing, world * spacing);
+        depth[i] = h;
+        vx[i] = h ? (left * a[j + 1] + right * b[k + 1]) / h : 0;
+        vz[i] = h ? (left * a[j + 2] + right * b[k + 2]) / h : 0;
+        foam[i] = h ? (left * a[j + 3] + right * b[k + 3]) / h : 0;
+        speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * h));
+      }
+    }
+    frozen.tiles = tiles;
+    result.z = row * spacing;
   }
 
-  function place(row, shift, reset, stillTime) {
-    if (Math.abs(shift) < 8) return;
-    if (stillTime !== undefined) frozen ??= { row: row - shift, seconds: stillTime, data: data.slice() };
+  function place(row, shift, reset) {
     result.z = row * spacing;
     const count = Math.min(height, Math.abs(shift)) * width;
     // Count strips entering and leaving the moving control volume.
@@ -105,26 +139,16 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     }
     for (let base = start; base < start + count; base += width) {
       const worldRow = row + base / width;
-      const [source, offset] = frozen ? frozenRow(worldRow) : [];
       for (let col = 0; col < width; col++) {
         const i = base + col;
         bed[i] = ground(x + col * spacing, worldRow * spacing);
-        if (source) {
-          const j = offset + col * 4;
-          depth[i] = source[j];
-          vx[i] = source[j + 1];
-          vz[i] = source[j + 2];
-          foam[i] = source[j + 3];
-          speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * depth[i]));
-        } else {
-          const near = (shift > 0 ? start - width : count) + col;
-          const level = reset || !depth[near] ? 0 : depth[near] + bed[near];
-          depth[i] = Math.max(0, level - bed[i]);
-          const wet = !reset && depth[i] > 0;
-          vx[i] = wet ? vx[near] : 0;
-          vz[i] = wet ? vz[near] : 0;
-          foam[i] = wet ? foam[near] : 0;
-        }
+        const near = (shift > 0 ? start - width : count) + col;
+        const level = reset || !depth[near] ? 0 : depth[near] + bed[near];
+        depth[i] = Math.max(0, level - bed[i]);
+        const wet = !reset && depth[i] > 0;
+        vx[i] = wet ? vx[near] : 0;
+        vz[i] = wet ? vz[near] : 0;
+        foam[i] = wet ? foam[near] : 0;
         if (!reset) result.inflow += depth[i] * spacing * spacing;
       }
     }
@@ -222,16 +246,21 @@ export function createSwash({ wind = 7, direction = 0, seed = 49 } = {}) {
     }
   }
 
-  function frame(seconds, cameraZ = 0) {
+  function frame(seconds, cameraZ = 0, paused = false) {
     // Fold times beyond the safe integer tick range before tick++ can stall.
     const target = Math.floor(seconds * ticks);
     const end = Math.abs(target) < Number.MAX_SAFE_INTEGER - 9 * ticks ? target : Math.floor((seconds % 86400) * ticks);
     const row = Math.round(cameraZ / spacing) - cameraRow;
     const shift = row - Math.round(result.z / spacing);
-    if (end !== tick) frozen = undefined;
+    const replay = paused && end === tick;
+    if (!replay) frozen = undefined;
     const reset = tick === undefined || end < tick || end - tick > 2 * ticks ||
-      (end !== tick && Math.abs(shift) >= height);
-    place(row, reset ? height : shift, reset, end === tick ? seconds : undefined);
+      (!replay && Math.abs(shift) >= height);
+    if (reset) place(row, height, true);
+    else if (Math.abs(shift) >= 8) {
+      if (replay) frozenWindow(row, seconds);
+      else place(row, shift, false);
+    }
     if (reset) {
       // Start from the same initial state for frozen shots and continuous
       // playback through the first 12 seconds. Bound the cost of late seeks.

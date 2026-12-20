@@ -179,14 +179,44 @@ test("storm run-up crosses x=7 before the landward texture fade", () => {
 
 test("a frozen 24 m walk and return preserve the solved front and water balance", () => {
   const { frame } = createSwash();
-  const field = frame(2);
+  const field = frame(2, 0, true);
   const original = field.data.slice();
   const volume = checkField(field);
   for (let i = 1; i <= 30; i++) {
     const z = 1.6 * Math.min(i, 30 - i);
-    const next = frame(2, z);
+    const next = frame(2, z, true);
     assert.ok(Math.abs(checkField(next) - volume) < 1e-5);
     if (i === 15) assert.notEqual(edge(next, z - 3), edge(next, z + 3));
   }
   assert.deepEqual(field.data, original);
+});
+
+test("a frozen storm front crosses both window joins in either direction", () => {
+  const { frame } = createSwash({ wind: 30, direction: Math.PI / 3 });
+  const field = frame(5, 0, true);
+  const original = field.data.slice();
+  const volume = checkField(field);
+  const { z, spacing, height } = field;
+  for (const side of [1, -1]) {
+    for (const boundary of [0, height / 2]) {
+      const row = side > 0 ? height + boundary : -boundary;
+      const seam = z + spacing * row;
+      const next = frame(5, seam, true);
+      assert.ok(Math.abs(edge(next, seam) - edge(next, seam - spacing)) <= spacing + 1e-10);
+      assert.ok(Math.abs(checkField(next) - volume) < 1e-5);
+    }
+    assert.deepEqual(frame(5, 0, true).data, original);
+  }
+});
+
+test("a live 120 Hz walk carries the water boundary forward on a repeated tick", () => {
+  const { frame } = createSwash();
+  frame(0);
+  const before = frame(112 / 120, 1.6 * 112 / 120, false);
+  const { x, z, height, spacing } = before;
+  const last = z + (height - 1) * spacing;
+  const wave = sample(before, x, last);
+  const after = frame(113 / 120, 1.6 * 113 / 120, false);
+  assert.ok(after.z > z);
+  assert.deepEqual(sample(after, x, last + spacing), wave);
 });
