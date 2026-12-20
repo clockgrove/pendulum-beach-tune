@@ -19,7 +19,7 @@ fn probe() {
   values[3] = vec4f(sheetAt(rock).elevation, distance,
                     traceSheet(eye, ray, 0.25), sheetAt(vec2f(8, 0)).flow.x);
   let bare = vec4f(0, 0, 0, -1);
-  values[4] = vec4f(strand(ray, eye + ray * distance, vec2f(0.002), bare), 1);
+  values[4] = vec4f(strand(ray, eye + ray * distance, vec2f(0.002), bare), cameraEye().y);
 }
 `;
 
@@ -29,7 +29,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
     route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
   );
   await page.goto("http://localhost/");
-  const [calm, breaking] = await page.evaluate(async (code) => {
+  const [calm, breaking, crouched, clear] = await page.evaluate(async (code) => {
     const adapter = await navigator.gpu.requestAdapter();
     const device = await adapter.requestDevice();
     const pipeline = await device.createComputePipelineAsync({
@@ -40,11 +40,6 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    device.queue.writeBuffer(
-      view,
-      0,
-      new Float32Array([1920, 1080, 0.1, 1, 0, 0, 1, 0, 0, 1, -4, -3]),
-    );
     const size = 5 * 16;
     const output = device.createBuffer({
       size,
@@ -68,7 +63,12 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       return texture.createView();
     }
     const bed = field("r16float", new Float16Array(width * width).fill(0.25));
-    async function sample(breaking) {
+    async function sample(breaking, preset = 0, height = 0.375) {
+      device.queue.writeBuffer(
+        view,
+        0,
+        new Float32Array([1920, 1080, 0.1, 1, 0, 0, height, 0, 0, 1, -4, -3, 0, 0, preset, 0]),
+      );
       const data = new Float16Array(width * width * 4);
       for (let i = 0; i < data.length; i += 4) {
         data.set([0.25, 0, 0, breaking], i);
@@ -98,7 +98,7 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
       readback.unmap();
       return values;
     }
-    return [await sample(0), await sample(1)];
+    return [await sample(0), await sample(1), await sample(0, -1), await sample(0, -1, 1)];
   }, sceneShader + probe);
 
   const expected = [
@@ -110,5 +110,8 @@ test("shore WGSL interpolates the solved field and traces water over a raised be
   expected.forEach((value, index) => {
     assert.ok(Math.abs(calm[index] - value) < 0.002, `sample ${index} gave ${calm[index]}`);
   });
+  assert.equal(calm[19], 0.375, "a low standing camera stays at its study height");
+  assert.ok(Math.abs(crouched[19] - 0.535) < 0.0001, "the crouched lens clears the water by 3.5 cm");
+  assert.equal(clear[19], 1, "a crouched lens already above the crest stays in place");
   assert.ok(breaking[17] > calm[17] + 0.2, "breaking brightens the water");
 });

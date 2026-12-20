@@ -7,7 +7,7 @@ struct View {
   frame: vec4f,  // width, height, seconds, seed
   pose: vec4f,   // yaw, pitch, eye height, distance along the strand
   lens: vec4f,   // eye x, vertical span at unit distance, first swash cell xz
-  sea: vec4f,    // wind speed, heading, light preset, quality tier
+  sea: vec4f,    // wind speed, heading, preset (-1 crouched, 0 standing, 1/2 open sea), quality tier
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(2) var swash: texture_2d<f32>;
@@ -465,6 +465,15 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   return mix(color, atmosphere(vec3f(ray.x, 0.0, ray.z)) * 0.49, mist);
 }
 
+fn cameraEye() -> vec3f {
+  var eye = vec3f(view.lens.x, view.pose.zw);
+  // Keep the crouched lens above an overtopping crest.
+  if (view.sea.z == -1.0) {
+    eye.y = max(eye.y, sheetAt(eye.xz).elevation + 0.035);
+  }
+  return eye;
+}
+
 @fragment
 fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let size = view.frame.xy;
@@ -479,11 +488,7 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
                     + up * (sin(pitch) + uv.y * cos(pitch)));
 
   // Compute footprints before branching so derivatives see the entire quad.
-  var eye = vec3f(view.lens.x, view.pose.zw);
-  // Keep the crouched lens above an overtopping crest.
-  if (view.sea.z == 0.0 && eye.y < 0.5) {
-    eye.y = max(eye.y, sheetAt(eye.xz).elevation + 0.035);
-  }
+  let eye = cameraEye();
   let down = bedHeight(ray.xz) - ray.y;
   let toBed = (eye.y - bedHeight(eye.xz)) / max(0.000001, down);
   let toSea = eye.y / max(0.000001, -ray.y);
