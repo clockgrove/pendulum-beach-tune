@@ -899,67 +899,81 @@ fn cameraEye() -> vec3f {
   return eye;
 }
 
-@fragment
-fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  initView();
+fn cameraRay(pos: vec2f, pixel: f32) -> vec3f {
   let size = view.frame.xy;
-  let pixel = pixelSize();
-  let uv = (pos.xy - 0.5 * size) * vec2f(pixel, -pixel);
+  let uv = (pos - 0.5 * size) * vec2f(pixel, -pixel);
   let yaw = view.pose.x;
   let pitch = view.pose.y;
   let forward = vec3f(sin(yaw), 0.0, cos(yaw));
   let right = vec3f(cos(yaw), 0.0, -sin(yaw));
   let up = vec3f(0.0, 1.0, 0.0);
-  let ray = normalize(right * uv.x + forward * (cos(pitch) - uv.y * sin(pitch))
+  return normalize(right * uv.x + forward * (cos(pitch) - uv.y * sin(pitch))
                     + up * (sin(pitch) + uv.y * cos(pitch)));
+}
 
+fn dithered(pos: vec2f, color: vec3f) -> vec4f {
+  let dither = (hash(vec2i(pos)) - 0.5) / 255.0;
+  return vec4f(color + vec3f(dither), 1.0);
+}
+
+@fragment
+fn offshoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  initView();
+  let pixel = pixelSize();
+  let ray = cameraRay(pos.xy, pixel);
+  let toSea = eye().y / max(0.000001, -ray.y);
+  let p = eye().xz + ray.xz * toSea;
+  let span = max(fwidth(p), vec2f(0.00001));
+  var color: vec3f;
+  if (ray.y < 0.0) {
+    let direct = sunlight(p, 0.0, max(span.x, span.y));
+    color = seaSurface(ray, toSea, pixel, direct);
+  } else {
+    color = litSky(ray, pixel);
+  }
+  return dithered(pos.xy, cloudLayer(ray, pixel, color));
+}
+
+@fragment
+fn shoreMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  initView();
+  let pixel = pixelSize();
+  let ray = cameraRay(pos.xy, pixel);
   // Compute footprints before branching so derivatives see the entire quad.
-  let shore = view.sea.z <= 0.0 || view.sea.z == 4.0;
   let eye = cameraEye();
   view.pose.z = eye.y;
   let down = bedHeight(ray.xz) - ray.y;
   let toBed = (eye.y - bedHeight(eye.xz)) / max(0.000001, down);
   let toSea = eye.y / max(0.000001, -ray.y);
   let limit = min(toBed, toSea);
-  let p = eye.xz + ray.xz * select(toSea, limit, shore);
+  let p = eye.xz + ray.xz * limit;
   let span = max(fwidth(p), vec2f(0.00001));
   var color: vec3f;
-  if (!shore) {
-    if (ray.y < 0.0) {
-      let direct = sunlight(p, 0.0, max(span.x, span.y));
-      color = seaSurface(ray, toSea, pixel, direct);
+  let water = traceSheet(eye, ray, toBed);
+  let hit = rockHit(eye, ray, toBed, pixel);
+  // A trough may expose sand seaward of the still-water line.
+  let fallback = select(limit, toBed, limit < 22.0);
+  let distance = select(fallback, water, water >= 0.0);
+  let point = eye + distance * ray;
+  if (hit.w < 0.0 || hit.w >= distance) {
+    if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
+      let width = pixel * distance / max(0.08, abs(ray.y));
+      let area = select(span, mix(vec2f(width), span, coastBlend(point.z)), water >= 0.0);
+      color = shoreSurface(ray, point, area, hit, toSea, pixel);
     } else {
       color = litSky(ray, pixel);
     }
     color = cloudLayer(ray, pixel, color);
-  } else {
-    let water = traceSheet(eye, ray, toBed);
-    let hit = rockHit(eye, ray, toBed, pixel);
-    // A trough may expose sand seaward of the still-water line.
-    let fallback = select(limit, toBed, limit < 22.0);
-    let distance = select(fallback, water, water >= 0.0);
-    let point = eye + distance * ray;
-    if (hit.w < 0.0 || hit.w >= distance) {
-      if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
-        let width = pixel * distance / max(0.08, abs(ray.y));
-        let area = select(span, mix(vec2f(width), span, coastBlend(point.z)), water >= 0.0);
-        color = shoreSurface(ray, point, area, hit, toSea, pixel);
-      } else {
-        color = litSky(ray, pixel);
-      }
-      color = cloudLayer(ray, pixel, color);
-      let distant = smoothstep(21.0, 42.0, distance);
-      if (distant > 0.0) {
-        color = mix(color, headlands(ray, pixel, color), distant);
-      }
-    } else {
-      let rock = eye + ray * hit.w;
-      let direct = sunlight(rock.xz, rock.y, pixel * hit.w);
-      let shade = hit.g * vec3f(0.66, 0.75, 0.8);
-      color = dusk(mix(shade, hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
+    let distant = smoothstep(21.0, 42.0, distance);
+    if (distant > 0.0) {
+      color = mix(color, headlands(ray, pixel, color), distant);
     }
+  } else {
+    let rock = eye + ray * hit.w;
+    let direct = sunlight(rock.xz, rock.y, pixel * hit.w);
+    let shade = hit.g * vec3f(0.66, 0.75, 0.8);
+    color = dusk(mix(shade, hit.rgb, direct), vec3f(0.01, 0.018, 0.033));
   }
-  let dither = (hash(vec2i(pos.xy)) - 0.5) / 255.0;
-  return vec4f(color + vec3f(dither), 1.0);
+  return dithered(pos.xy, color);
 }
 `;

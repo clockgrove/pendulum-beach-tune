@@ -265,17 +265,59 @@ function bindCamera() {
   };
 }
 
+function swashTextures(device, initial) {
+  const size = [initial.width, initial.height];
+  function texture(format, size) {
+    return device.createTexture({
+      size,
+      format,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+  }
+  const flow = texture("rgba16float", size);
+  // Keeping the planes together lets the bed and film share one upload.
+  const atlasSize = [initial.width, 2 * initial.height];
+  const terrain = texture("r16float", atlasSize);
+  const water = new Float16Array(initial.data.length);
+  const atlas = new Float16Array(2 * initial.bed.length);
+  function upload(field) {
+    water.set(field.data);
+    for (let i = 0; i < field.bed.length; i++) {
+      // Dry rock peaks would lift adjacent water during bilinear filtering.
+      atlas[i] = field.data[4 * i] < 0.001
+        ? bedHeight(
+            field.x + (i % field.width) * field.spacing,
+            field.z + Math.floor(i / field.width) * field.spacing,
+          )
+        : field.bed[i];
+    }
+    atlas.set(field.wetness, field.bed.length);
+    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
+    device.queue.writeTexture({ texture: terrain }, atlas, { bytesPerRow: field.width * 2 }, atlasSize);
+  }
+  const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+  return {
+    upload,
+    entries: [
+      { binding: 2, resource: flow.createView() },
+      { binding: 3, resource: sampler },
+      { binding: 4, resource: terrain.createView() },
+    ],
+  };
+}
+
 async function renderer(device) {
   const context = canvas.getContext("webgpu");
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: "opaque" });
+  const shore = preset === 0 || preset === 4;
   const module = device.createShaderModule({ code: sceneShader });
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertexMain" },
     fragment: {
       module,
-      entryPoint: "fragmentMain",
+      entryPoint: shore ? "shoreMain" : "offshoreMain",
       constants: { eyeX: camera.x, lensScale: camera.scale },
       targets: [{ format }],
     },
@@ -295,45 +337,17 @@ async function renderer(device) {
   let seconds = frozen ? time : 0;
   let cameraZ = pose.z;
   let field = simulation.frame(seconds, cameraZ, frozen);
-  const size = [field.width, field.height];
-  function texture(format, size) {
-    return device.createTexture({
-      size,
-      format,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-  }
-  const flow = texture("rgba16float", size);
-  // Keeping the planes together lets the bed and film share one upload.
-  const atlasSize = [field.width, 2 * field.height];
-  const terrain = texture("r16float", atlasSize);
-  const water = new Float16Array(field.data.length);
-  const atlas = new Float16Array(2 * field.bed.length);
-  function upload() {
+  const textures = shore ? swashTextures(device, field) : null;
+  function publishSwash() {
     window.beachSwash = field;
-    water.set(field.data);
-    for (let i = 0; i < field.bed.length; i++) {
-      // Dry rock peaks would lift adjacent water during bilinear filtering.
-      atlas[i] = field.data[4 * i] < 0.001
-        ? bedHeight(
-            field.x + (i % field.width) * field.spacing,
-            field.z + Math.floor(i / field.width) * field.spacing,
-          )
-        : field.bed[i];
-    }
-    atlas.set(field.wetness, field.bed.length);
-    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
-    device.queue.writeTexture({ texture: terrain }, atlas, { bytesPerRow: field.width * 2 }, atlasSize);
+    textures?.upload(field);
   }
-  upload();
-  const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+  publishSwash();
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer } },
-      { binding: 2, resource: flow.createView() },
-      { binding: 3, resource: sampler },
-      { binding: 4, resource: terrain.createView() },
+      ...(textures?.entries ?? []),
       { binding: 5, resource: { buffer: skyBuffer } },
     ],
   });
@@ -363,7 +377,7 @@ async function renderer(device) {
       seconds = nextTime;
       cameraZ = pose.z;
       field = simulation.frame(seconds, cameraZ, frozen);
-      upload();
+      publishSwash();
     }
     values.set([
       w,
