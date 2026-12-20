@@ -10,10 +10,10 @@ made.
 
 Compare these views at 1920×1080 after `window.beachReady` becomes true.
 
-- Look down from 0.24 m above the water at `/index.html?study=caustics&t=12&seed=1&tier=high`.
+- Look down from 0.24 m above the water at `/index.html?study=caustics&t=12.5&seed=1&tier=high`.
 - Look along the shore at `/index.html?t=12&seed=1&tier=high`.
 
-Remove `t=12` to watch the light move across the sand. Press C to stand or crouch.
+Remove the `t` parameter to watch the light move across the sand. Press C to stand or crouch.
 
 ## Open sea
 

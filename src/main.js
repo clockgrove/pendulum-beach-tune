@@ -41,7 +41,7 @@ const standingHeight = 1.65;
 const causticsCamera = {
   x: -1.55,
   y: standingHeight,
-  z: 8,
+  z: 8.33555,
   yaw: -Math.PI / 2,
   pitch: -1.25,
   scale: 1.5,
