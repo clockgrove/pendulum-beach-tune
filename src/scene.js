@@ -535,9 +535,9 @@ fn cellWalls(uv: vec2f, width: f32, time: f32) -> f32 {
 }
 
 fn caustics(bed: vec2f, footprint: f32, light: f32) -> f32 {
-  let frequency = vec2f(14.0, 19.0);
+  let frequency = vec2f(9.1, 12.4);
   // Include the ripple drift over a short exposure in the filter width.
-  let width = frequency.y * length(vec2f(footprint, 0.001));
+  let width = frequency.y * length(vec2f(footprint, 0.0015));
   if (light <= 0.55 || width >= 0.25) { return 0.0; }
   let depth = sheetAt(bed).flow.x;
   let direct = smoothstep(0.55, 1.0, light) * smoothstep(0.0, 0.055, depth);
@@ -545,7 +545,7 @@ fn caustics(bed: vec2f, footprint: f32, light: f32) -> f32 {
   let bend = shallowRipples(source, footprint);
   let uv = source * frequency + 0.79 * bend - vec2f(0.68, 0.16) * view.frame.z;
   let broad = cellWalls(uv, width, view.frame.z);
-  let fine = cellWalls(uv * 3.0 + 1.4 * bend + 0.9 * view.frame.z, 3.0 * width, view.frame.z);
+  let fine = cellWalls(uv * 3.6 + 1.4 * bend + 0.9 * view.frame.z, 3.6 * width, view.frame.z);
   let strength = detail(source * 9.4 - view.frame.z * 0.47, 9.4 * footprint);
   let shoal = 1.0 - smoothstep(0.11, 0.18, depth + 0.028 * strength);
   let focus = smoothstep(-0.27, 0.17, strength + bend.x * 0.44);
