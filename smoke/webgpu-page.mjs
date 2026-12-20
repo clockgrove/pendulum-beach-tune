@@ -6,9 +6,12 @@ export const sceneFiles = new Map(
   [
     "/index.html",
     "/style.css",
+    "/src/debris.js",
     "/src/main.js",
-    "/src/scene.js",
     "/src/quality.js",
+    "/src/rocks.js",
+    "/src/scene.js",
+    "/src/terrain.js",
   ].map((path) => [path, fileURLToPath(new URL(".." + path, import.meta.url))]),
 );
 

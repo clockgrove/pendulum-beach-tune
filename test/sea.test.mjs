@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { openScenePage, sceneFiles } from "../smoke/webgpu-page.mjs";
-
-for (const path of ["/src/debris.js", "/src/rocks.js", "/src/terrain.js"]) {
-  sceneFiles.set(path, fileURLToPath(new URL(".." + path, import.meta.url)));
-}
+import { openScenePage } from "../smoke/webgpu-page.mjs";
 
 const width = 384;
 const height = 216;
