@@ -3,7 +3,12 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { openWebGPUPage, sceneFiles } from "./webgpu-page.mjs";
+
+for (const path of ["/src/debris.js", "/src/rocks.js", "/src/terrain.js"]) {
+  sceneFiles.set(path, fileURLToPath(new URL(".." + path, import.meta.url)));
+}
 
 async function openBeach(t) {
   const files = new Map();

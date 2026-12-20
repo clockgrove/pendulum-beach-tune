@@ -1,3 +1,6 @@
+import { detailCamera } from "./debris.js";
+import { colonyCamera, wetCamera } from "./rocks.js";
+import { bedHeight, dryCamera } from "./terrain.js";
 import { sceneShader } from "./scene.js";
 import {
   QualityController,
@@ -32,6 +35,12 @@ function seedValue(text) {
 }
 
 const seed = seedValue(params.get("seed") ?? "1");
+const shoreStudies = new Map([
+  ["barnacles", colonyCamera],
+  ["dry-sand-ripples", dryCamera],
+  ["shore-detail", detailCamera],
+  ["wet-rocks", wetCamera],
+]);
 const offshore = -Math.PI / 2;
 const studies = new Map([
   [
@@ -46,19 +55,26 @@ const studies = new Map([
     "cloud-shadows",
     { preset: 3, yaw: offshore, pitch: -0.74, height: 480, clouds: "scattered" },
   ],
-  ["overcast", { preset: 4, yaw: -0.94, pitch: 0.029, clouds: "overcast" }],
+  [
+    "overcast",
+    { preset: 4, x: 32, yaw: -0.94, pitch: 0.029, clouds: "overcast" },
+  ],
   ["sky-golden-hour", { preset: 5, yaw: offshore, pitch: 0.039 }],
 ]);
-const view = params.get("view");
+const shoreCamera = shoreStudies.get(params.get("study"));
+const view = shoreCamera ? null : params.get("view");
 const study = studies.get(view === "sea" ? "golden-swell" : view);
 const preset = study?.preset ?? 0;
-const eyeHeight = study?.height ?? 1.65;
-const pose = {
+const x = study?.x ?? 0;
+const camera = shoreCamera ?? {
+  x,
+  y: bedHeight(x, 0) + (study?.height ?? 1.65),
+  z: 0,
   yaw: study?.yaw ?? 0,
   pitch: study?.pitch ?? -0.1,
-  height: eyeHeight,
-  distance: 0,
+  scale: 0.96,
 };
+const pose = { ...camera };
 const cloudTypes = ["clear", "scattered", "overcast"];
 const clouds = params.get("clouds");
 const weather = {
@@ -141,15 +157,15 @@ function bindCamera() {
     button.onlostpointercapture = (event) => walkers.delete(event.pointerId);
     button.onclick = (event) => {
       if (event.detail === 0) {
-        pose.distance += 0.5 * direction;
+        pose.z += 0.5 * direction;
         dirty = true;
       }
     };
   }
 
   crouch.onclick = () => {
-    const low = pose.height === eyeHeight;
-    pose.height = low ? 0.24 : eyeHeight;
+    const low = pose.y === camera.y;
+    pose.y = low ? Math.max(0, bedHeight(pose.x, pose.z)) + 0.24 : camera.y;
     crouch.setAttribute("aria-pressed", String(low));
     crouch.querySelector("span").textContent = low ? "Stand" : "Crouch";
     dirty = true;
@@ -193,7 +209,7 @@ function bindCamera() {
     let walk = keys.has("KeyW") - keys.has("KeyS");
     for (const direction of walkers.values()) walk += direction;
     if (walk) {
-      pose.distance += Math.sign(walk) * dt * 1.6;
+      pose.z += Math.sign(walk) * dt * 1.6;
       dirty = true;
     }
   };
@@ -207,7 +223,12 @@ async function renderer(device) {
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertexMain" },
-    fragment: { module, entryPoint: "fragmentMain", targets: [{ format }] },
+    fragment: {
+      module,
+      entryPoint: "fragmentMain",
+      constants: { eyeX: camera.x, lensScale: camera.scale },
+      targets: [{ format }],
+    },
   });
   const values = new Float32Array(16);
   const buffer = device.createBuffer({
@@ -244,8 +265,8 @@ async function renderer(device) {
       seed,
       pose.yaw,
       pose.pitch,
-      pose.height,
-      pose.distance,
+      pose.y,
+      pose.z,
       weather.wind,
       weather.direction,
       preset,
