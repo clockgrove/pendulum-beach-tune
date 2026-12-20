@@ -153,7 +153,7 @@ fn cloudLayerAt(origin: vec3f, ray: vec3f, pixel: f32, background: vec3f) -> vec
   var cloud = shade + bright * (0.25 * (1.0 - thick) + 0.62 * rim);
   // With the sun behind the viewer the visible faces catch the low light.
   let front = smoothstep(0.48, 0.93, -dot(ray, sun)) * smoothstep(0.0, 0.06, sun.y);
-  let sunlit = vec3f(0.96, 0.89, 0.79) + 0.13 * relief - 0.08 * thick;
+  let sunlit = vec3f(1.0, 0.95, 0.8) + 0.16 * relief - 0.08 * thick;
   cloud = mix(cloud, sunlit, front);
   let alpha = smoothstep(0.025, 0.16, mass) * fade;
   if (rise < 0.0) {
@@ -672,9 +672,11 @@ fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f
   let normal = normalize(vec3f(-0.055 + 0.025 * cross, 1, 0.023 * wash + 0.046 * ridges));
   let bounce = reflect(ray, normal);
   let blur = pixelSize() + 0.0015 + 0.019 * (1.0 - gloss);
-  let sky = cloudLayerAt(point, bounce, blur, skyLight(bounce, blur));
+  // Unresolved facets scatter some of the pale horizon into the blue sky.
+  let haze = atmosphere(vec3f(bounce.x, 0.12, bounce.z));
+  let sky = cloudLayerAt(point, bounce, blur, mix(skyLight(bounce, blur), haze, 0.16));
   let glint = exp(-1900.0 * dot(bounce - sun, bounce - sun));
-  let tone = select(vec3f(1.21, 1.05, 0.88), vec3f(1), view.weather.y == 2.0);
+  let tone = select(vec3f(1.27, 1.04, 0.96), vec3f(1), view.weather.y == 2.0);
   let reflection = sky * tone + 2.0 * gold * direct * glint;
   let grazing = clamp(1.0 + dot(ray, normal), 0.0, 1.0);
   return mix(dark, reflection, gloss * (0.08 + 0.84 * grazing));

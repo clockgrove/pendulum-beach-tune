@@ -78,12 +78,12 @@ const shoreStudies = new Map([
   [
     "wet-sand-sheen",
     {
-      x: 3.426,
-      y: bedHeight(3.426, 1.3) + 0.33,
-      z: 1.3,
-      yaw: -2.98,
-      pitch: -0.222,
-      scale: 0.67,
+      x: 3.415,
+      y: bedHeight(3.415, 1.092) + 0.25,
+      z: 1.092,
+      yaw: -2.935,
+      pitch: -0.248,
+      scale: 0.755,
     },
   ],
 ]);
