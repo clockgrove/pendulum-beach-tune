@@ -30,6 +30,8 @@ export class QualityController {
   #frozen;
   #stallMemory = 0;
   #offCadence = 0;
+  #cadenceSamples = 0;
+  #fastFrames = 0;
   #calibrationDelayMs = 0;
   #targetMs;
   #level;
@@ -74,13 +76,19 @@ export class QualityController {
   }
 
   get needsCalibration() {
-    return this.#offCadence === cadenceFrames && this.#calibrationDelayMs === 0;
+    const faster =
+      this.#cadenceSamples === cadenceFrames &&
+      this.#fastFrames >= cadenceFrames / 2;
+    return (
+      this.#calibrationDelayMs === 0 &&
+      (this.#offCadence === cadenceFrames || faster)
+    );
   }
 
   recalibrate(targetMs) {
     // A selection or visibility change can interrupt the unloaded sample.
     if (!this.needsCalibration) return false;
-    this.#offCadence = 0;
+    this.#resetCadence();
     if (
       !(targetMs > 0 && targetMs < 1000) ||
       Math.abs(targetMs / this.#targetMs - 1) <= cadenceTolerance
@@ -96,9 +104,15 @@ export class QualityController {
     return true;
   }
 
+  #resetCadence() {
+    this.#offCadence = 0;
+    this.#cadenceSamples = 0;
+    this.#fastFrames = 0;
+  }
+
   #reset() {
     this.#stallMemory = 0;
-    this.#offCadence = 0;
+    this.#resetCadence();
     this.#frames = 0;
     this.#elapsed = 0;
     this.#smoothWindows = 0;
@@ -134,10 +148,19 @@ export class QualityController {
   #adapt(frameMs) {
     if (this.#software || !this.#automatic || this.#frozen) return;
     this.#calibrationDelayMs = Math.max(0, this.#calibrationDelayMs - frameMs);
+    const deviation = frameMs / this.#targetMs - 1;
     this.#offCadence =
-      Math.abs(frameMs / this.#targetMs - 1) > cadenceTolerance
+      Math.abs(deviation) > cadenceTolerance
         ? Math.min(cadenceFrames, this.#offCadence + 1)
         : 0;
+
+    // A missed refresh at 120 Hz looks like an on-time frame at 60 Hz.
+    if (this.#cadenceSamples === cadenceFrames) {
+      this.#cadenceSamples = 0;
+      this.#fastFrames = 0;
+    }
+    this.#cadenceSamples++;
+    if (deviation < -cadenceTolerance) this.#fastFrames++;
 
     // Forgive one isolated stall, but count repeats across window boundaries.
     const windowFrames = Math.round(1000 / this.#targetMs);

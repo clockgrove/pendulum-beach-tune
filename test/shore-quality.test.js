@@ -166,19 +166,40 @@ test("a stall is isolated again after time, interruption, mode or tier change", 
   }
 });
 
+test("display period ignores delays at both ends of the sample", async () => {
+  const timestamps = [0, 100, 110, 120, 130, 140, 150, 160, 170, 270];
+  const display = await displayPeriod((callback) =>
+    callback(timestamps.shift()),
+  );
+  assert.equal(display.targetMs, 10);
+});
+
 async function measure(quality, interval) {
   assert.equal(quality.needsCalibration, true);
-  let callbacks = 0;
   let now = 0;
   const display = await displayPeriod((callback) => {
-    // A queued slow draw can delay the first unloaded interval.
-    now += ++callbacks === 2 ? 100 : interval;
+    now += interval;
     callback(now);
   });
-  assert.equal(callbacks, 10);
   assert.equal(display.now, now);
   return quality.recalibrate(display.targetMs);
 }
+
+test("Auto settles on Medium when High misses alternate 120 Hz refreshes after 60 Hz", async () => {
+  const slow = 1000 / 60;
+  const fast = 1000 / 120;
+  const quality = new QualityController({ software: false, targetMs: slow });
+  frames(quality, 60, slow);
+  let changed = false;
+  for (let i = 0; i < 7200; i++) {
+    quality.sample(quality.tier === "high" && i % 2 ? slow : fast);
+    if (quality.needsCalibration && (await measure(quality, fast))) {
+      changed = true;
+    }
+    if (i >= 6000) assert.equal(quality.tier, "medium");
+  }
+  assert.equal(changed, true);
+});
 
 test("unloaded cadence confirms both slower and faster displays", async () => {
   const slow = 1000 / 60;
