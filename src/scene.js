@@ -661,20 +661,21 @@ fn sandWetness(p: vec2f) -> f32 {
 fn drainingSand(point: vec3f, ray: vec3f, footprint: f32, base: vec3f, direct: f32, wet: f32) -> vec3f {
   // Pore water darkens the grains longer than the continuous mirror survives.
   let dark = base * mix(vec3f(1), vec3f(0.53, 0.55, 0.61), smoothstep(0.0, 0.49, wet));
-  let gloss = smoothstep(0.28, 0.66, wet);
+  let gloss = smoothstep(0.16, 0.57, wet);
   if (gloss == 0.0) { return dark; }
 
   // Fine corrugations in the draining film stretch across the slope.
   let p = point.xz;
   let wash = detail(p * vec2f(5, 21), 21.0 * footprint);
-  let ridges = detail(p * vec2f(32, 137) + 1.7 * wash, 137.0 * footprint);
+  let ridges = detail(p * vec2f(55, 137) + 1.7 * wash, 137.0 * footprint);
   let cross = noise(p * 49.0, 49.0 * footprint);
-  let normal = normalize(vec3f(-0.055 + 0.025 * cross, 1, 0.026 * wash + 0.04 * ridges));
+  let normal = normalize(vec3f(-0.055 + 0.025 * cross, 1, 0.023 * wash + 0.046 * ridges));
   let bounce = reflect(ray, normal);
   let blur = pixelSize() + 0.0015 + 0.019 * (1.0 - gloss);
   let sky = cloudLayerAt(point, bounce, blur, skyLight(bounce, blur));
   let glint = exp(-1900.0 * dot(bounce - sun, bounce - sun));
-  let reflection = sky * mix(vec3f(1), vec3f(1.12, 1.0, 0.95), direct) + 2.0 * gold * direct * glint;
+  let tone = select(vec3f(1.21, 1.05, 0.88), vec3f(1), view.weather.y == 2.0);
+  let reflection = sky * tone + 2.0 * gold * direct * glint;
   let grazing = clamp(1.0 + dot(ray, normal), 0.0, 1.0);
   return mix(dark, reflection, gloss * (0.08 + 0.84 * grazing));
 }
@@ -686,9 +687,13 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let direct = sunlight(p, point.y, footprint);
   let coast = detail(vec2f(0.42, p.y * 0.057), span.y * 0.057);
   let grain = detail(p * 6.6, 6.6 * footprint);
-  let dry = smoothstep(1.0, 3.7, p.x + 0.34 * grain - 1.04 * coast);
+  let bank = p.x + 0.34 * grain - 1.04 * coast;
+  let dry = smoothstep(1.0, 3.7, bank);
+  // The wash planes off the windward faces below the line of dune sand.
+  let dunesStart = smoothstep(3.7, 5.5, bank);
   let dunes = detail(p * vec2f(0.72, 0.27), span.x * 0.72 + span.y * 0.27);
-  let ground = sand(p, footprint, dry) + vec3f(0.124, 0.10, 0.082) * dunes * dry;
+  let ground = sand(p, footprint, dunesStart) + vec3f(0.165, 0.148, 0.075) * (dry - dunesStart)
+             + vec3f(0.124, 0.10, 0.082) * dunes * dry;
   let bed = select(debris(p, ray, footprint, ground, direct), rock.rgb, rock.w >= 0.0);
   let mirror = vec3f(ray.x, -ray.y, ray.z);
   let diffuse = vec3f(0.416, 0.472, 0.51);
@@ -708,16 +713,17 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let ambient = select(sandGrey * vec3f(0.76, 0.83, 0.92) * fill, cloudy, view.weather.y == 2.0);
   let sandLight = mix(ambient, bed, direct);
   let wet = sandWetness(p);
-  let film = drainingSand(point, ray, footprint, sandLight, direct, wet);
+  // Rock shadows cut the direct sun. The film still sees the sky.
+  let light = rockLight(point, footprint, direct);
+  let skylight = (1.0 - light) * direct * (1.0 - dunesStart) * vec3f(0.14, 0.18, 0.23);
+  let film = drainingSand(point, ray, footprint, sandLight * light + skylight, direct * light, wet);
   // Raised debris keeps its own finish above the film.
   let relief = select(smoothstep(0.0, 0.18, distance(ground, bed)), 1.0, rock.w >= 0.0);
   let polish = (1.0 - dry) * (0.13 + 0.69 * glancing);
-  var color = mix(film, mix(sandLight, reflected, polish), relief);
+  var color = mix(film, mix(sandLight, reflected, polish) * light, relief);
   let azimuth = length(normalize(ray.xz + vec2f(0.000001)) - normalize(sun.xz));
-  color += direct * gold * relief * polish * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
+  color += direct * light * gold * relief * polish * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
 
-  let light = rockLight(point, footprint, direct);
-  color *= light;
   let sheet = sheetAt(p);
   let incident = incidentFraction();
   let activeSurf = smoothstep(0.0, 0.1, incident);
