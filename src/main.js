@@ -2,6 +2,8 @@ import { detailCamera } from "./debris.js";
 import { colonyCamera, wetCamera } from "./rocks.js";
 import { windyCamera } from "./spray.js";
 import { bedHeight, dryCamera } from "./terrain.js";
+import { createBeachAudio } from "./beach-audio.js";
+import { soundSources } from "./sound-field.js";
 import { createSwash } from "./swash.js";
 import { sceneShader } from "./scene.js";
 import {
@@ -88,6 +90,17 @@ const shoreStudies = new Map([
     },
   ],
   ["wet-rocks", wetCamera],
+  [
+    "wet-sand-sheen",
+    {
+      x: 3.335,
+      y: bedHeight(3.335, 1.145) + 0.243,
+      z: 1.145,
+      yaw: -3.084,
+      pitch: -0.173,
+      scale: 0.545,
+    },
+  ],
 ]);
 const offshore = -Math.PI / 2;
 const studies = new Map([
@@ -136,6 +149,62 @@ const weather = {
 let dirty = true;
 let running = true;
 window.beachReady = false;
+
+const sound = document.querySelector("#sound");
+let audioContext;
+let mix;
+let audible = false;
+
+function showSoundState() {
+  sound.setAttribute("aria-pressed", String(audible));
+  sound.title = audible ? "Mute sound" : "Enable sound";
+}
+
+function disableSound(error) {
+  if (error) console.warn("Sound unavailable", error);
+  audible = false;
+  showSoundState();
+  sound.hidden = true;
+  if (audioContext && audioContext.state !== "closed") {
+    audioContext.close().catch((error) => console.warn("Closing audio failed", error));
+  }
+}
+
+function updateSound() {
+  if (!audible) return;
+  const field = window.beachSwash;
+  if (field) mix.update(soundSources(field, weather, pose), pose);
+}
+
+function setSound(enabled) {
+  if (!running || sound.hidden) return;
+  try {
+    audioContext ??= new AudioContext();
+    if (enabled) audioContext.resume().catch(disableSound);
+    mix ??= createBeachAudio(audioContext);
+    audible = enabled;
+    updateSound();
+    mix.setMuted(!enabled);
+    showSoundState();
+  } catch (error) {
+    disableSound(error);
+  }
+}
+
+sound.hidden = !window.AudioContext;
+sound.onclick = () => setSound(!audible);
+
+function startSound(event) {
+  if (!audioContext && event.button === 0 && !sound.contains(event.target)) {
+    setSound(true);
+  }
+}
+
+// Mouse activation starts on press. Touch grants it on release.
+window.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse") startSound(event);
+});
+window.addEventListener("pointerup", startSound);
 
 function setCrouched(low) {
   crouched = low;
@@ -248,7 +317,10 @@ function bindCamera() {
       keys.add(event.code);
     }
   };
-  window.onkeyup = (event) => keys.delete(event.code);
+  window.onkeyup = (event) => {
+    if (event.target === sound && event.code === "Space") return;
+    return keys.delete(event.code);
+  };
   window.onblur = () => {
     keys.clear();
     walkers.clear();
@@ -268,17 +340,63 @@ function bindCamera() {
   };
 }
 
+function swashTextures(device, initial) {
+  const size = [initial.width, initial.height];
+  function texture(format, size) {
+    return device.createTexture({
+      size,
+      format,
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+  }
+  const history = texture("rgba16float", size);
+  const flow = texture("rgba16float", size);
+  // Keeping the planes together lets the bed and film share one upload.
+  const atlasSize = [initial.width, 2 * initial.height];
+  const terrain = texture("r16float", atlasSize);
+  const water = new Float16Array(initial.data.length);
+  const atlas = new Float16Array(2 * initial.bed.length);
+  function upload(field) {
+    water.set(field.history);
+    device.queue.writeTexture({ texture: history }, water, { bytesPerRow: field.width * 8 }, size);
+    water.set(field.data);
+    for (let i = 0; i < field.bed.length; i++) {
+      // Dry rock peaks would lift adjacent water during bilinear filtering.
+      atlas[i] = field.data[4 * i] < 0.001
+        ? bedHeight(
+            field.x + (i % field.width) * field.spacing,
+            field.z + Math.floor(i / field.width) * field.spacing,
+          )
+        : field.bed[i];
+    }
+    atlas.set(field.wetness, field.bed.length);
+    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
+    device.queue.writeTexture({ texture: terrain }, atlas, { bytesPerRow: field.width * 2 }, atlasSize);
+  }
+  const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+  return {
+    upload,
+    history,
+    entries: [
+      { binding: 2, resource: flow.createView() },
+      { binding: 3, resource: sampler },
+      { binding: 4, resource: terrain.createView() },
+    ],
+  };
+}
+
 async function renderer(device) {
   const context = canvas.getContext("webgpu");
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: "opaque" });
+  const shore = preset === 0 || preset === 4;
   const module = device.createShaderModule({ code: sceneShader });
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertexMain" },
     fragment: {
       module,
-      entryPoint: "fragmentMain",
+      entryPoint: shore ? "shoreMain" : "offshoreMain",
       constants: { eyeX: camera.x, lensScale: camera.scale },
       targets: [{ format }],
     },
@@ -302,56 +420,24 @@ async function renderer(device) {
     return simulation.frame(seconds, cameraZ, frozen);
   }
   // Frozen offshore studies can defer the sheet until sound or a walk needs it.
-  const renderSwash = !frozen || preset === 0 || preset === 4;
-  let field = renderSwash ? swashFrame() : null;
+  let field = !frozen || shore ? swashFrame() : null;
   Object.defineProperty(window, "beachSwash", {
     get: () => (field ??= swashFrame()),
   });
-  const size = field ? [field.width, field.height] : [1, 1];
-  function texture(format) {
-    return device.createTexture({
-      size,
-      format,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-    });
-  }
-  const history = texture("rgba16float");
-  const flow = texture("rgba16float");
-  const terrain = texture("r16float");
-  const water = new Float16Array(size[0] * size[1] * 4);
-  const bed = new Float16Array(size[0] * size[1]);
-  function upload() {
-    water.set(field.history);
-    device.queue.writeTexture({ texture: history }, water, { bytesPerRow: field.width * 8 }, size);
-    water.set(field.data);
-    for (let i = 0; i < bed.length; i++) {
-      // Dry rock peaks would lift adjacent water during bilinear filtering.
-      bed[i] = field.data[4 * i] < 0.001
-        ? bedHeight(
-            field.x + (i % field.width) * field.spacing,
-            field.z + Math.floor(i / field.width) * field.spacing,
-          )
-        : field.bed[i];
-    }
-    device.queue.writeTexture({ texture: flow }, water, { bytesPerRow: field.width * 8 }, size);
-    device.queue.writeTexture({ texture: terrain }, bed, { bytesPerRow: field.width * 2 }, size);
-  }
-  if (renderSwash) upload();
-  const sampler = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+  const textures = shore ? swashTextures(device, field) : null;
+  textures?.upload(field);
   const group = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer } },
-      { binding: 2, resource: flow.createView() },
-      { binding: 3, resource: sampler },
-      { binding: 4, resource: terrain.createView() },
+      ...(textures?.entries ?? []),
       { binding: 5, resource: { buffer: skyBuffer } },
     ],
   });
-  const foamGroup = device.createBindGroup({
+  const foamGroup = textures ? device.createBindGroup({
     layout: pipeline.getBindGroupLayout(1),
-    entries: [{ binding: 0, resource: history.createView() }],
-  });
+    entries: [{ binding: 0, resource: textures.history.createView() }],
+  }) : null;
   let drift = 0;
   return (nextTime, tier, timestampWrites) => {
     const width = canvas.clientWidth;
@@ -381,7 +467,12 @@ async function renderer(device) {
       seconds = nextTime;
       cameraZ = pose.z;
       if (field) field = swashFrame();
-      if (renderSwash) upload();
+      textures?.upload(field);
+    }
+    try {
+      updateSound();
+    } catch (error) {
+      disableSound(error);
     }
     values.set([
       w,
@@ -422,7 +513,7 @@ async function renderer(device) {
     });
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
-    pass.setBindGroup(1, foamGroup);
+    if (foamGroup) pass.setBindGroup(1, foamGroup);
     pass.draw(3);
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -503,6 +594,7 @@ async function benchmark(device, draw, tier) {
 function stop(error) {
   if (!running) return;
   running = false;
+  disableSound();
   window.beachReady = false;
   controls.hidden = true;
   status.hidden = false;
@@ -584,7 +676,7 @@ async function start() {
     }
     dirty = true;
   };
-  controls.hidden = frozen;
+  controls.hidden = frozen && !audioContext;
   if (frozen) {
     const reveal = () => {
       if (running) controls.hidden = false;

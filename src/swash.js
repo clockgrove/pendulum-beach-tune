@@ -9,6 +9,8 @@ const size = width * height;
 const cameraRow = 56;
 const gravity = 9.81;
 const ticks = 60;
+const filmDepth = 0.004; // Match the wet/dry contour in strand.
+const drainTicks = 4 * ticks;
 
 // Match the f32 seed bitcast, hash, wind frame and travelling modes of seaSurface.
 function spectrum(wind, direction, seed) {
@@ -63,15 +65,17 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
   const waves = spectrum(wind, direction, seed);
   const bed = new Float32Array(size);
   const data = new Float32Array(size * 4);
+  const wetness = new Float32Array(size);
   // Flow displacement xz, then the stranded line's world x and concentration.
   const history = new Float32Array(size * 4);
-  const result = { width, height, x, z: 0, spacing, bed, data, history, inflow: 0 };
+  const result = { width, height, x, z: 0, spacing, bed, data, history, wetness, inflow: 0 };
   const reach = new Float32Array(height);
   const rim = new Float32Array(height);
   const advanceFrom = new Float32Array(height);
   const dx = new Float32Array(size);
   const dz = new Float32Array(size);
   const depth = new Float64Array(size);
+  const film = new Float64Array(size);
   const vx = new Float64Array(size);
   const vz = new Float64Array(size);
   const foam = new Float64Array(size);
@@ -88,7 +92,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
   function frozenWindow(row, seconds) {
     const origin = Math.round(result.z / spacing);
     frozen ??= {
-      row: origin, tiles: new Map(), data: data.slice(), history: history.slice(),
+      row: origin, tiles: new Map(), data: data.slice(), history: history.slice(), wetness: wetness.slice(),
       reach: reach.slice(), rim: rim.slice(), advanceFrom: advanceFrom.slice(),
     };
     const tiles = new Map();
@@ -100,8 +104,8 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         let cached = frozen.tiles.get(start);
         if (!cached) {
           const model = createWindow({ wind, direction, seed });
-          const { data, history } = model.frame(seconds, (start + cameraRow) * spacing);
-          cached = { data, history, reach: model.reach, rim: model.rim, advanceFrom: model.advanceFrom };
+          const { data, history, wetness } = model.frame(seconds, (start + cameraRow) * spacing);
+          cached = { data, history, wetness, reach: model.reach, rim: model.rim, advanceFrom: model.advanceFrom };
         }
         tiles.set(start, cached);
       }
@@ -112,20 +116,22 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       const distance = side * (world - frozen.row - stride);
       const step = Math.max(0, Math.floor(distance / stride));
       const start = frozen.row + side * step * stride;
-      const a = tile(start);
+      const first = tile(start);
       // Retain the central half and cross-fade into the next interior
       // before the final eight rows affected most by the side wall.
       const t = Math.min(1, Math.max(0, (distance - step * stride - stride / 2) / (stride / 2 - 8)));
       const blend = t * t * (3 - 2 * t);
       const next = start + side * stride;
-      const b = blend ? tile(next) : a;
+      const second = blend ? tile(next) : first;
+      const a = first.data;
+      const b = second.data;
       const rowA = world - start;
       const rowB = blend ? world - next : rowA;
-      const first = rowA * width * 4;
-      const second = rowB * width * 4;
-      reach[r] = a.reach[rowA] * (1 - blend) + b.reach[rowB] * blend;
-      rim[r] = a.rim[rowA] * (1 - blend) + b.rim[rowB] * blend;
-      advanceFrom[r] = a.advanceFrom[rowA] * (1 - blend) + b.advanceFrom[rowB] * blend;
+      const offsetA = rowA * width * 4;
+      const offsetB = rowB * width * 4;
+      reach[r] = first.reach[rowA] * (1 - blend) + second.reach[rowB] * blend;
+      rim[r] = first.rim[rowA] * (1 - blend) + second.rim[rowB] * blend;
+      advanceFrom[r] = first.advanceFrom[rowA] * (1 - blend) + second.advanceFrom[rowB] * blend;
       for (let col = 0; col < width; col++) {
         const i = r * width + col;
         const j = first + col * 4;
@@ -137,13 +143,16 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         result.inflow += (h - depth[i]) * spacing * spacing;
         bed[i] = ground(x + col * spacing, world * spacing);
         depth[i] = h;
-        vx[i] = h ? (left * a.data[j + 1] + right * b.data[k + 1]) / h : 0;
-        vz[i] = h ? (left * a.data[j + 2] + right * b.data[k + 2]) / h : 0;
-        foam[i] = h ? (left * a.data[j + 3] + right * b.data[k + 3]) / h : 0;
-        history[4 * i] = h ? (left * a.history[j] + right * b.history[k]) / h : 0;
-        history[4 * i + 1] = h ? (left * a.history[j + 1] + right * b.history[k + 1]) / h : 0;
-        history[4 * i + 2] = a.history[j + 2] * (1 - blend) + b.history[k + 2] * blend;
-        history[4 * i + 3] = a.history[j + 3] * (1 - blend) + b.history[k + 3] * blend;
+        vx[i] = h ? (left * a[j + 1] + right * b[k + 1]) / h : 0;
+        vz[i] = h ? (left * a[j + 2] + right * b[k + 2]) / h : 0;
+        foam[i] = h ? (left * a[j + 3] + right * b[k + 3]) / h : 0;
+        history[4 * i] = h ? (left * first.history[j] + right * second.history[k]) / h : 0;
+        history[4 * i + 1] = h ? (left * first.history[j + 1] + right * second.history[k + 1]) / h : 0;
+        history[4 * i + 2] = first.history[j + 2] * (1 - blend) + second.history[k + 2] * blend;
+        history[4 * i + 3] = first.history[j + 3] * (1 - blend) + second.history[k + 3] * blend;
+        // Exposed cells retain water in the sand even at zero sheet depth.
+        const damp = (1 - blend) * first.wetness[j / 4] + blend * second.wetness[k / 4];
+        film[i] = h >= filmDepth ? drainTicks : damp * drainTicks;
         speed = Math.max(speed, Math.hypot(vx[i], vz[i]) + Math.sqrt(gravity * h));
       }
     }
@@ -162,7 +171,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       }
     }
     const start = shift > 0 ? size - count : 0;
-    for (const field of [depth, vx, vz, foam, bed, history, reach, rim, advanceFrom]) {
+    for (const field of [depth, vx, vz, foam, bed, film, history, reach, rim, advanceFrom]) {
       const offset = (count / size) * field.length;
       if (shift > 0) field.copyWithin(0, offset);
       else field.copyWithin(offset, 0);
@@ -188,6 +197,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
         history[4 * i + 1] = wet ? history[4 * near + 1] : 0;
         history[4 * i + 2] = reset ? x : history[4 * near + 2];
         history[4 * i + 3] = reset ? 0 : history[4 * near + 3];
+        film[i] = depth[i] >= filmDepth ? drainTicks : reset ? 0 : film[near];
         if (!reset) result.inflow += depth[i] * spacing * spacing;
       }
     }
@@ -281,6 +291,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       const old = depth[i];
       const h = old + ratio * volume[i];
       depth[i] = h;
+      film[i] = h >= filmDepth ? drainTicks : Math.max(0, film[i] - dt * ticks);
       if (h < 0.0002) {
         vx[i] = vz[i] = foam[i] = history[4 * i] = history[4 * i + 1] = 0;
         continue;
@@ -375,6 +386,7 @@ function createWindow({ wind = 7, direction = 0, seed = 49 }) {
       tick++;
     }
     for (let i = 0; i < size; i++) {
+      wetness[i] = film[i] / drainTicks;
       data[4 * i] = depth[i];
       data[4 * i + 1] = vx[i];
       data[4 * i + 2] = vz[i];

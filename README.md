@@ -6,6 +6,13 @@ It is built by [Pendulum](https://github.com/clockgrove/pendulum), which turns G
 requests with a coding agent. Each part of the scene is an Objective issue; follow the closed ones to see how it was
 made.
 
+## Hear the beach
+
+Tap or click once to start the sound. Use the speaker button beside **Crouch** to mute or
+restore it. Turn or walk to hear the breakers, wash and retreating pebbles change position
+around you. The wind comes from upwind. A frozen view holds the waves in place while you
+listen. All four sounds are synthesised in the page with Web Audio.
+
 ## Change the day
 
 Drag **Sun** left from golden hour to dusk, choose **Clear**, **Scattered** or **Overcast**,
@@ -67,6 +74,23 @@ moves as you walk. Starting at `4 * i`, `data` gives water depth in metres, X an
 velocities in m/s and breaking intensity from 0 to 1. Both `data` and `bed` are
 Float32Arrays. `bed[i]` is elevation above still water in metres, including rock tops.
 `inflow` is cumulative net volume in cubic metres through the moving grid boundary.
+
+The `wetness` Float32Array records the last wash at each cell. A sheet at least 4 mm deep
+sets `wetness[i]` to 1. After the visible edge retreats, it falls linearly to 0 over four
+seconds unless another wave reaches the cell first. The mirror fades before the grains dry.
+
+To see the same strip of sand drain over four seconds, run this on a GPU capture host.
+The middle frame is the wet-sand-sheen study.
+Remove `t` from the study URL to watch the backwash live.
+
+```sh
+node scripts/gpu-capture.mjs --out shots \
+  --ready 'window.beachReady && !window.beachStats.software && window.beachStats.tier === "high"' \
+  '/index.html?study=wet-sand-sheen&t=7.25&seed=1&tier=high&clouds=scattered@1920x1080' \
+  '/index.html?study=wet-sand-sheen&t=8.75&seed=1&tier=high&clouds=scattered@1920x1080' \
+  '/index.html?study=wet-sand-sheen&t=11.25&seed=1&tier=high&clouds=scattered@1920x1080'
+node scripts/look.mjs measure wet-sand-sheen shots/01-1920x1080.png
+```
 
 ## License
 
