@@ -388,12 +388,12 @@ fn seaSurface(ray: vec3f, distance: f32, pixel: f32, direct: f32) -> vec3f {
                         - view.weather.zw * 0.08, width) * 0.08;
   if (overcast) { return dusk(diffuse + wrinkling, vec3f(0.01, 0.025, 0.055)); }
   if (eye().y > cloudHeight) {
-    // At altitude even the long waves become unresolved glitter.
-    let point = ray.xz * distance + eye().xz;
-    let ripple = detail(point * vec2f(0.18, 0.045), width * 0.18);
-    let shine = exp(-1.3 * azimuth * azimuth - 0.5 * pow(abs(grazing - light.y), 2.0));
+    // From above, resolve groups of wind-driven facets and broaden their reflection.
+    let groups = origin + dir * distance - (view.weather.zw * basis) * 0.3;
+    let ripple = detail(groups * vec2f(0.04, 0.01), footprint * 0.04);
+    let shine = exp(-1.3 * pow(azimuth * stretch, 2.0) - 0.5 * pow(abs(grazing - light.y), 2.0));
     let reflection = mix(vec3f(0.43, 0.47, 0.55), vec3f(0.988, 0.896, 0.719), shine);
-    color = mix(vec3f(0.30, 0.36, 0.45), reflection, direct) + ripple * 0.08;
+    color = mix(vec3f(0.30, 0.36, 0.45), reflection, direct) + ripple * energy * 0.08;
     return dusk(color, vec3f(0.01, 0.02, 0.04));
   }
   if (view.sea.z == 1.0) {
