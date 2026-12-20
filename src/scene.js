@@ -367,6 +367,15 @@ fn frothAt(p: vec2f, flow: vec2f, footprint: f32) -> f32 {
              smoothstep(0.0, 0.5, abs(phase - 0.5)));
 }
 
+// Blend the material before the traced geometry flattens to still water.
+// Keep the continuation out of the solver and the ray search.
+fn coastBlend(z: f32) -> f32 {
+  let along = z - view.lens.w;
+  let extent = (f32(textureDimensions(swash).y) - 1.0) * cellSize;
+  let band = min(4.6, 0.25 * extent);
+  return 1.0 - smoothstep(0.4 * band, band, min(along, extent - along));
+}
+
 fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   let p = point.xz;
   let footprint = max(span.x, span.y);
@@ -385,10 +394,31 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
   color += gold * wet * exp(-24.0 * azimuth - 9.0 * abs(mirror.y - sun.y));
 
   let sheet = sheetAt(p);
-  let depth = sheet.flow.x;
-  if (depth > 0.001) {
+  let continuation = coastBlend(p.y);
+  var depth = sheet.flow.x;
+  var breaker = sheet.flow.w;
+  var swell = vec2f(0);
+  var shore = 0.0;
+  if (continuation > 0.0) {
+    let t = view.frame.z;
+    let along = abs(p.y - view.pose.w);
+    let bend = 0.00044 * along * along / (1.0 + 0.0016 * along);
+    let wind = view.sea.x / (view.sea.x + 7.0);
+    let tide = sin(0.83 * t - 0.47 * p.y + coast * 2.0);
+    shore = wind * (3.8 + tide * 1.45) + 1.8 * coast - bend - p.x
+          + 0.37 * noise(vec2f(p.y * 1.52, t * 0.4), 1.52 * span.y);
+    depth = mix(depth, max(0.0, shore * 0.055), continuation);
+
+    let chop = detail(p * vec2f(1.12, 2.1) - t * vec2f(0.91, 0.74), 1.4 * footprint);
+    let broad = detail(p * vec2f(0.46, 0.21) - vec2f(0.41 * t, 0.0), 0.46 * footprint);
+    let wave = p.x * 1.48 + broad * 1.48 + chop * 0.32 - t * 1.28 + p.y * 0.10;
+    let resolved = 1.0 - smoothstep(0.4, 2.8, footprint);
+    let crest = (1.0 - smoothstep(0.07, 0.67, abs(sin(wave * 0.5)))) * resolved;
+    swell = vec2f(0.11 * sin(wave) * resolved + 0.29 * chop, 0.22 * broad + 0.32 * chop);
+    breaker = mix(breaker, wind * crest * smoothstep(0.5, 2.0, shore), continuation);
+  }
+  if (depth > 0.001 || (continuation > 0.0 && shore > -0.1)) {
     let velocity = sheet.flow.yz;
-    let breaker = sheet.flow.w;
     let dx = vec2f(cellSize * 0.5, 0);
     let east = sheetAt(p + dx);
     let west = sheetAt(p - dx);
@@ -399,7 +429,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     let froth = frothAt(p, velocity, footprint);
     let ripple = capillaries(p - velocity * 0.09, footprint);
     let rough = 0.084 + min(0.11, 0.041 * length(velocity)) + 0.15 * breaker;
-    let tilt = slope + rough * ripple;
+    let tilt = mix(slope, swell, continuation) + rough * ripple;
     let normal = normalize(vec3f(-tilt.x, 1, -tilt.y));
     let bounce = reflect(ray, normal);
     let fresnel = pow(clamp(1.0 + dot(ray, normal), 0.0, 1.0), 4.0);
@@ -410,7 +440,8 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     surface += vec3f(1.0, 0.85, 0.59) * exp(-125.0 * length(bounce - sun));
 
     // Approximate distance to the advancing or receding wet/dry contour.
-    let edge = (depth - 0.004) / max(0.045, length(gradient)) + 0.057 * froth;
+    let contour = (sheet.flow.x - 0.004) / max(0.045, length(gradient));
+    let edge = mix(contour, shore, continuation) + 0.057 * froth;
     let blur = min(0.05, footprint);
     let water = smoothstep(-0.006 - blur, 0.006 + blur, edge);
     let rim = 1.0 - smoothstep(0.011, 0.036 + blur, edge);
@@ -427,7 +458,7 @@ fn strand(ray: vec3f, point: vec3f, span: vec2f, rock: vec4f) -> vec3f {
     // At grazing angles the longer path through haze scatters more blue away.
     let glow = exp(-1.65 * azimuth * azimuth);
     let tint = vec3f(1.0, 0.95, 0.88) - vec3f(0.0, 0.18, 0.22) * glancing;
-    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * max(water, foam));
+    color = mix(color, color * tint + vec3f(0.2, 0.014, 0.01), glow * water);
   }
   color *= rockLight(point, footprint);
   let mist = 1.0 - exp(-0.0022 * length(p - vec2f(view.lens.x, view.pose.w)));
@@ -477,10 +508,12 @@ fn fragmentMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       color = hit.rgb;
     } else {
       if (water >= 0.0 || down > 0.0 || ray.y < 0.0) {
-        let offshore = smoothstep(8.0, 16.0, -point.x) * smoothstep(0.0, 0.03, -ray.y);
+        let continuation = coastBlend(point.z);
+        let zone = mix(vec2f(8.0, 16.0), vec2f(0.6, 7.0), continuation);
+        let offshore = smoothstep(zone.x, zone.y, -point.x) * smoothstep(0.0, 0.03, -ray.y);
         if (offshore < 1.0) {
           let width = pixel * distance / max(0.08, abs(ray.y));
-          let area = select(span, vec2f(width), water >= 0.0);
+          let area = select(span, mix(vec2f(width), span, continuation), water >= 0.0);
           color = strand(ray, point, area, hit);
         }
         if (offshore > 0.0) {
