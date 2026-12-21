@@ -1,0 +1,10 @@
+{
+  "name": "beach-tune-serve",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
+  }
+}
