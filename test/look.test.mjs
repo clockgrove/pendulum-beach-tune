@@ -84,6 +84,20 @@ test("pair places both images at native size and pads below the frame with black
   assert.deepEqual(right, Buffer.concat([pixels, Buffer.alloc((height - 2) * 6)]));
 });
 
+test("pair preserves native size beyond 40 million output pixels", async t => {
+  const dir = await workspace(t);
+  const frame = join(dir, "frame.png"), output = join(dir, "comparison.png");
+  const create = { width: 6912, height: 5184, channels: 3, background: "white" };
+  await sharp({ create }).png().toFile(frame);
+  const { status, stderr } = run("pair", "swash-eye", frame, output);
+  assert.equal(status, 0, stderr);
+  const pair = sharp(output);
+  const { format, width, height } = await pair.metadata();
+  assert.deepEqual([format, width, height], ["png", 8192, 5184]);
+  const bottom = await pair.extract({ left: 0, top: height - 1, width, height: 1 }).raw().toBuffer();
+  assert.deepEqual(bottom, Buffer.concat([Buffer.alloc(1280 * 3), Buffer.alloc(6912 * 3, 255)]));
+});
+
 test("invalid calls fail with exit 2 and pairing cannot overwrite the input through a link", async t => {
   const dir = await workspace(t);
   const frame = join(dir, "frame.png"), alias = join(dir, "alias.png");

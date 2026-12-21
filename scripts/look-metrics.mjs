@@ -16,11 +16,13 @@ export async function readImage(path, format) {
 }
 
 export async function writePair(left, right, outputPath) {
+  for (const { width, height } of [left, right]) {
+    if (width > maxSide || height > maxSide || width * height > maxPixels) {
+      throw new Error("Pair input is too large");
+    }
+  }
   const width = left.width + right.width;
   const height = Math.max(left.height, right.height);
-  if (width > 2 * maxSide || height > maxSide || width * height > maxPixels) {
-    throw new Error("Paired image is too large");
-  }
   const data = Buffer.alloc(width * height * 3);
   function place(image, x) {
     const stride = image.width * 3;
@@ -30,7 +32,8 @@ export async function writePair(left, right, outputPath) {
   }
   place(left, 0);
   place(right, left.width);
-  await sharp(data, { raw: { width, height, channels: 3 } }).png().toFile(outputPath);
+  const raw = { width, height, channels: 3 };
+  await sharp(data, { raw, limitInputPixels: width * height }).png().toFile(outputPath);
 }
 
 const linear = Array.from({ length: 256 }, (_, byte) => {
