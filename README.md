@@ -34,6 +34,20 @@ node scripts/gpu-capture.mjs --out /tmp/beach --ready 'window.beachReady' '/?t=3
 the camera, time, seed, tier, automatic mode (`auto`), software flag, completed frames,
 smoothed frame interval (`frameMs`), `fps` and time to GPU completion (`workMs`).
 
+### Compare hardware frames
+
+From the repository root on a machine running the GPU capture service, run
+`node scripts/beach-capture.mjs`. It replaces four full-size PNGs in `docs/frames/` after
+all four views pass the capture checks. Exit code 3 means the service is unavailable.
+
+- `desktop.png` (1920×1080) and `phone.png` (390×844) show the default live view after
+  at least 120 frames in Auto. Read the tier and milliseconds per frame from each image's
+  controls. The service's `ms` measures the whole capture.
+- `still-a.png` and `still-b.png` hold the same camera at 1920×1080 on High with seed 12,
+  starting at 3.5 seconds. Alternate the images at full size to check for shimmer or
+  crawling edges over 1/30 second. Expect the water to move. Compare sun and sky exposure
+  beside `reference/sky-golden-hour.jpg` and `reference/postcard-golden-hour.jpg`.
+
 ## License
 
 Code: MIT ([LICENSE](LICENSE)). Third-party assets and libraries: [CREDITS.md](CREDITS.md). Reference photographs:
