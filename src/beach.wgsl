@@ -51,9 +51,9 @@ fn atmosphere(ray: vec3f) -> vec3f {
     let radius = distance(ray, sun);
     let warmth = exp(-2.5 * radius);
     let horizon = mix(vec3f(0.77, 0.69, 0.66), vec3f(1.13, 0.61, 0.29), warmth);
-    let high = mix(vec3f(0.52, 0.72, 0.80), vec3f(0.09, 0.26, 0.45), sqrt(altitude));
+    let high = mix(vec3f(0.46, 0.72, 0.87), vec3f(0.09, 0.26, 0.45), sqrt(altitude));
     let blush = mix(horizon, vec3f(1.0, 0.85, 0.65), 0.64 * smoothstep(0.0, 0.16, altitude));
-    var color = mix(blush, high, smoothstep(0.0, 0.49, altitude));
+    var color = mix(blush, high, smoothstep(0.0, 0.45, altitude));
     color += vec3f(0.24, 0.18, 0.08) * exp(-5.8 * radius);
     color += vec3f(0.56, 0.42, 0.16) * exp(-23.0 * radius);
     return color;
@@ -73,8 +73,12 @@ fn sky(ray: vec3f, blur: f32) -> vec3f {
     let lit = mix(vec3f(0.87, 0.74, 0.69), vec3f(1.17, 0.89, 0.62), exp(-2.4 * radius));
     let cloud = mix(vec3f(0.49, 0.45, 0.49), lit, 0.38 + 0.52 * rim);
     color = mix(color, cloud, opacity * 0.68 * smoothstep(0.03, 0.22, radius));
-    let disk = 1.0 - smoothstep(0.012 - blur, 0.012 + blur, radius);
-    return color + vec3f(1.0, 0.92, 0.74) * (disk + 0.42 * exp(-74.0 * radius));
+    // Roll the bright sky into peach before individual color channels saturate.
+    let halo = 1.0 / (1.0 + 190.0 * radius * radius);
+    color = mix(color, vec3f(1.02, 0.83, 0.62), halo);
+    let disk = 1.0 - smoothstep(0.010 - blur, 0.010 + blur, radius);
+    let glow = mix(exp(-35.0 * radius), 1.0, disk);
+    return mix(color, vec3f(1.02, 1.01, 1.0), glow);
 }
 
 // Successive folds of the Santa Monica Mountains, seen through sea haze.
@@ -91,11 +95,11 @@ fn headlands(background: vec3f, ray: vec3f) -> vec3f {
         let range = coast * (6.0 + layer) + layer * 12.7;
         let shape = terrain(range, pixel * 7.0);
         let dunes = terrain(range * 2.7 + vec2f(0, 21.7), pixel * 19.0);
-        let foot = base + layer * (0.025 * (dunes - 0.5) - 0.006 * slope);
+        let foot = base + layer * slope * (0.025 * (dunes - 0.5) - 0.006);
         let ridge = base + slope * height * (0.22 + 1.18 * shape);
         let silhouette = smoothstep(foot - pixel, foot + pixel, y)
                          * (1.0 - smoothstep(ridge - pixel, ridge + pixel, y))
-                         * smoothstep(0.0, 0.012, slope);
+                         * smoothstep(0.0, 0.08, slope);
         let face = vec2f(x * 44.0 + y * 12.0, y * 15.0 + 8.3 * layer);
         let gullies = terrain(face, pixel * 36.0);
         let sunlight = smoothstep(0.35, 0.86, gullies + 0.16 * (shape - 0.5));
