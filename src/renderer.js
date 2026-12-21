@@ -22,7 +22,7 @@ function noiseTexture(device) {
 
 export async function createRenderer(canvas) {
   if (!navigator.gpu) throw new Error("WebGPU is unavailable in this browser.");
-  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  const adapter = await navigator.gpu.requestAdapter();
   if (!adapter) throw new Error("No WebGPU adapter is available.");
   const info = adapter.info;
   const software = Boolean(info.isFallbackAdapter || adapter.isFallbackAdapter ||
