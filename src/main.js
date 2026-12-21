@@ -136,6 +136,10 @@ async function start() {
     if (document.hidden) return;
     camera.advance(elapsed);
     if (!frozen) time += elapsed;
+    if (quality.measureRefresh(elapsed * 1000)) {
+      resetSampling();
+      return;
+    }
     if (pending >= 2) return;
 
     const interval = now - lastDraw;
