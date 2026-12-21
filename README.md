@@ -40,7 +40,9 @@ Compare a full-size frame with a photograph using the [look studies and commands
 
 From the repository root on a machine running the GPU capture service, run
 `node scripts/beach-capture.mjs`. It replaces four full-size PNGs in `docs/frames/` after
-all four views pass the capture checks. Exit code 3 means the service is unavailable.
+all four decoded images match the dimensions below. The two stills must have identical RGB
+values in the top 40% (sky, sun and ridgeline) and some change in the leftmost quarter of
+the bottom half (water clear of the controls). Exit code 3 means the service is unavailable.
 
 - `desktop.png` (1920×1080) and `phone.png` (390×844) show the default live view after
   at least 120 frames in Auto. Read the tier and milliseconds per frame from each image's

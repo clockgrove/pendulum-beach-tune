@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readImage } from "./look-metrics.mjs";
 
 export const views = [
   { name: "desktop", path: "/", width: 1920, height: 1080 },
@@ -36,7 +37,32 @@ export function validate(shots) {
   }
 }
 
-function capture(out) {
+export async function validateFrames(shots) {
+  const frames = [];
+  for (const [i, { name, width, height }] of views.entries()) {
+    const frame = await readImage(shots[i].file, "png");
+    if (frame.width !== width || frame.height !== height) {
+      throw new Error(`${name} PNG is ${frame.width}×${frame.height}, expected ${width}×${height}`);
+    }
+    frames.push(frame);
+  }
+
+  const [, , { data: a, width, height }, { data: b }] = frames;
+  const stride = width * 3;
+  // The horizon is at 40.5% of the frame. The lower-left sea is clear of the controls.
+  const skyEnd = Math.floor(height * 0.4) * stride;
+  if (!a.subarray(0, skyEnd).equals(b.subarray(0, skyEnd))) {
+    throw new Error("Sky changed between still-a and still-b in the top 40% of the frame");
+  }
+  for (let y = height / 2; y < height; y++) {
+    const start = y * stride;
+    const end = start + stride / 4;
+    if (!a.subarray(start, end).equals(b.subarray(start, end))) return;
+  }
+  throw new Error("No water movement in the lower-left sea between still-a and still-b");
+}
+
+async function capture(out) {
   const result = spawnSync(process.execPath, [
     "scripts/gpu-capture.mjs", "--out", out, "--ready", `(${ready})(window)`,
     ...views.map(({ path, width, height }) => `${path}@${width}x${height}`),
@@ -49,6 +75,7 @@ function capture(out) {
 
   const { adapter, shots } = JSON.parse(result.stdout);
   validate(shots);
+  await validateFrames(shots);
   console.log("Adapter", adapter);
   mkdirSync("docs/frames", { recursive: true });
   for (const [i, { name }] of views.entries()) {
@@ -61,7 +88,7 @@ function capture(out) {
 if (import.meta.main) {
   const out = mkdtempSync(join(tmpdir(), "beach-"));
   try {
-    capture(out);
+    await capture(out);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
