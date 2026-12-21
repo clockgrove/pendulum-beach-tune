@@ -85,21 +85,27 @@ fn headlands(background: vec3f, ray: vec3f) -> vec3f {
     let coast = vec2f(x, ray.z);
     for (var i = 0; i < 3; i++) {
         let layer = f32(i);
-        let foot = -frame.eye * (0.001 + 0.005 * layer * layer) + max(x, 0.0) * layer * 0.016;
+        let base = -frame.eye * (0.001 + 0.005 * layer * layer) + max(x, 0.0) * layer * 0.016;
         let height = 0.044 + 0.069 * layer;
         let slope = smoothstep(-0.23 + 0.24 * layer, 0.22 + 0.26 * layer, x);
         let range = coast * (6.0 + layer) + layer * 12.7;
         let shape = terrain(range, pixel * 7.0);
-        let ridge = foot + slope * height * (0.22 + 1.18 * shape);
+        let dunes = terrain(range * 2.7 + vec2f(0, 21.7), pixel * 19.0);
+        let foot = base + layer * (0.025 * (dunes - 0.5) - 0.006 * slope);
+        let ridge = base + slope * height * (0.22 + 1.18 * shape);
         let silhouette = smoothstep(foot - pixel, foot + pixel, y)
                          * (1.0 - smoothstep(ridge - pixel, ridge + pixel, y))
                          * smoothstep(0.0, 0.012, slope);
         let face = vec2f(x * 44.0 + y * 12.0, y * 15.0 + 8.3 * layer);
         let gullies = terrain(face, pixel * 36.0);
         let sunlight = smoothstep(0.35, 0.86, gullies + 0.16 * (shape - 0.5));
-        let rock = mix(vec3f(0.17, 0.16, 0.185), vec3f(0.51, 0.34, 0.22), sunlight);
+        let cliff = mix(vec3f(0.17, 0.16, 0.185), vec3f(0.51, 0.34, 0.22), sunlight);
+        let scrub = terrain(vec2f(x, y) * 158.0, pixel * 158.0);
+        let foothill = vec3f(0.26, 0.21, 0.18) + (scrub - 0.45) * vec3f(0.39, 0.32, 0.23);
+        let rock = mix(foothill, cliff, smoothstep(0.0, 0.027, y - foot - 0.007 * scrub));
         let haze = vec3f(0.87, 0.63, 0.51) + 0.07 * exp(-2.6 * abs(x - sun.x));
-        color = mix(color, mix(haze, rock, 0.26 + 0.30 * layer), silhouette);
+        let shade = exp(-abs(y - foot) * 87.0) * slope * layer * 0.115;
+        color = mix(color * (1.0 - shade), mix(haze, rock, 0.26 + 0.30 * layer), silhouette);
     }
     return color;
 }
@@ -107,10 +113,11 @@ fn headlands(background: vec3f, ray: vec3f) -> vec3f {
 fn sand(p: vec2f, ray: vec3f, span: f32, wet: f32) -> vec3f {
     let bands = terrain(p * vec2f(1.3, 0.64), span);
     let phase = p.x * 39.0 + p.y * 12.0 + 22.0 * bands;
-    let ripples = sin(phase + 0.73 * sin(phase)) * (1.0 - smoothstep(0.014, 0.09, span));
-    let grain = detail(p * 290.0, span * 180.0) + detail(p * 98.0, span * 67.0);
+    let ripples = sin(phase + 0.73 * sin(phase)) * (1.0 - smoothstep(0.009, 0.043, span));
+    let grain = detail(p * 290.0, span * 290.0) + detail(p * 98.0, span * 98.0);
     let mineral = 0.16 * (bands - 0.5) + grain * 0.19 + 0.028 * ripples;
-    let dry = vec3f(0.77, 0.56, 0.37) + mineral;
+    let dunes = terrain(p * vec2f(0.36, 0.14), span * 0.26);
+    let dry = vec3f(0.77, 0.56, 0.37) + mineral + 0.22 * (dunes - 0.5);
     let damp = vec3f(0.39, 0.26, 0.21) + mineral * 0.56;
     var color = mix(dry, damp, sqrt(wet));
     let roughness = detail(p * 8.0, span * 8.0) * 0.027 + ripples * 0.005;
@@ -133,17 +140,27 @@ fn ocean(p: vec2f, ray: vec3f, span: f32, depth: f32, bottom: vec3f) -> vec3f {
     let t = frame.time;
     let offshore = smoothstep(0.0, 2.8, depth);
     let group = terrain(p * vec2f(0.22, 0.16) - vec2f(0.23 * t, 0.0), span * 0.2);
-    let phase = 1.36 * p.x - 0.13 * p.y - 1.84 * t + 4.1 * group;
-    let swell = sin(phase) * (1.0 - smoothstep(0.7, 3.0, span));
+    let swellField = detail(p * vec2f(0.17, 0.29) + vec2f(0, 0.14 * t), span * 0.29);
+    let phase = 1.36 * p.x - 0.13 * p.y - 1.84 * t + 5.1 * group + 2.3 * swellField;
+    let resolved = 1.0 - smoothstep(0.09, 0.60, span);
+    let swell = sin(phase) * resolved;
     let crest = smoothstep(0.28, 1.0, swell);
 
     let drift = p - vec2f(0.46, 0.12) * t;
     let chop = rippleSlope(drift * vec2f(3.4, 1.79), span * 2.8);
     let cross = rippleSlope((p - vec2f(0.22, -0.16) * t) * vec2f(11, 7), span * 9.0);
     let capillary = rippleSlope(drift * vec2f(31, 21), span * 28.0);
-    var slope = 0.31 * chop + 0.22 * cross + 0.095 * capillary;
-    slope += vec2f(0.12, -0.02) * cos(phase) * (1.0 + crest) * offshore
-             * (1.0 - smoothstep(0.65, 3.0, span));
+    let heave = rippleSlope((p - vec2f(1.1, -0.19) * t) * vec2f(1.17, 0.62), span);
+    var slope = 0.31 * chop + 0.22 * cross + 0.095 * capillary + 0.14 * heave;
+    slope += vec2f(0.097, -0.015) * cos(phase) * (1.0 + crest) * offshore * resolved;
+
+    // As metre-scale waves merge, use a sky-relative distribution of
+    // distant facets. The horizon stays detailed when the camera turns.
+    let horizonUV = vec2f(71.0 * ray.x - 37.0 * ray.z, 283.0 * ray.y);
+    let farChop = rippleSlope(horizonUV - vec2f(0.53, 0.32) * t, pixel * 283.0);
+    let farSwell = rippleSlope(horizonUV * vec2f(0.37, 0.51) - vec2f(0.22, 0.29) * t, pixel * 145.0);
+    slope += (0.17 * farChop + 0.10 * farSwell) * smoothstep(0.03, 0.38, span)
+             * smoothstep(0.0, 0.028, -ray.y);
     slope *= 0.38 + 0.62 * offshore;
     let normal = normalize(vec3f(-slope.x, 1, -slope.y));
     let reflected = reflect(ray, normal);
@@ -164,7 +181,7 @@ fn ocean(p: vec2f, ray: vec3f, span: f32, depth: f32, bottom: vec3f) -> vec3f {
     color += honey * (sparkle + glow);
     let breakage = crest * smoothstep(0.43, 0.69, group) * offshore;
     color = mix(color, vec3f(1.0, 0.85, 0.68), 0.78 * breakage);
-    return mix(color, vec3f(0.40, 0.40, 0.45), 0.53 * smoothstep(0.8, 7.0, span));
+    return mix(color, vec3f(0.40, 0.40, 0.45), 0.48 * smoothstep(0.55, 5.0, span));
 }
 
 fn shore(ray: vec3f) -> vec3f {
@@ -176,29 +193,31 @@ fn shore(ray: vec3f) -> vec3f {
     let span = distanceM * pixel / max(0.035, descent);
     let across = distanceM * pixel;
     let meander = 0.74 * detail(p * 0.077, span * 0.077);
-    let tide = sin(frame.time * 0.86 - p.y * 0.34 + 0.44);
+    let tide = sin(frame.time * 0.86 - p.y * 0.34 + 0.44) * (1.0 - smoothstep(0.45, 2.8, span));
     let flow = p - vec2f(tide * 0.55, frame.time * 0.035);
-    let billows = terrain(flow * vec2f(2.5, 1.42), across * 2.0);
+    let billows = terrain(flow * vec2f(2.5, 1.42), span * 2.0);
     let edge = 0.15 + 0.50 * tide + meander + 0.40 * (billows - 0.5);
     let depth = edge - p.x;
     let wet = 1.0 - smoothstep(0.69, 2.42, p.x - meander + (billows - 0.5) * 0.12);
-    let bottom = sand(p, ray, across, wet);
+    let haze = smoothstep(25.0, 130.0, distanceM);
+    let bottom = mix(sand(p, ray, span, wet), vec3f(0.85, 0.63, 0.52), haze * 0.67);
     let aa = max(0.002, min(1.0, across + span * (abs(ray.x) + 0.12)));
     if (depth < -aa - 0.05) {
         return bottom;
     }
 
     var color = ocean(p, ray, span, depth, bottom);
-    let bubbles = terrain(flow * 18.0 + billows * 3.0, across * 18.0);
-    let scatter = detail(flow * 95.0, across * 95.0);
+    let bubbles = terrain(flow * 18.0 + billows * 3.0, span * 18.0);
+    let scatter = detail(flow * 95.0, span * 95.0);
     let lace = 0.55 * billows + 0.45 * bubbles + 0.09 * scatter;
-    let rim = exp(-abs(depth) * 27.0);
+    let rim = exp(-abs(depth) * 27.0) * (1.0 - smoothstep(0.01, 0.08, aa));
     let threshold = 0.44 + 0.24 * smoothstep(0.0, 0.95, depth) - 0.27 * rim;
-    let foam = smoothstep(threshold - 0.048, threshold + 0.033, lace);
+    let soft = 0.12 * smoothstep(0.012, 0.12, span);
+    let foam = smoothstep(threshold - 0.048 - soft, threshold + 0.033 + soft, lace);
     let froth = mix(vec3f(0.63, 0.63, 0.66), vec3f(1.0, 0.92, 0.75),
                     clamp(0.34 + 0.38 * rim + 0.40 * bubbles + 0.5 * scatter, 0.0, 1.0));
     color = mix(color, froth, foam * (1.0 - smoothstep(1.1, 3.4, depth)));
-    let shadow = 1.0 - 0.37 * exp(-abs(depth + 0.009) * 85.0);
+    let shadow = 1.0 - 0.37 * exp(-abs(depth + 0.009) * 85.0) * (1.0 - smoothstep(0.005, 0.03, aa));
     return mix(bottom * shadow, color, smoothstep(-aa, aa, depth));
 }
 
