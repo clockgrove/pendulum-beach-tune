@@ -10,8 +10,14 @@ async function serve(t) {
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
     const file = pathname === "/beach/" ? "index.html" : pathname.match(/^\/beach\/(src\/[\w.-]+)$/)?.[1];
-    const data = file && await readFile(new URL(`../${file}`, import.meta.url)).catch(() => null);
-    if (!data) return response.writeHead(404).end();
+    if (!file) return response.writeHead(404).end();
+    let data;
+    try {
+      data = await readFile(new URL(`../${file}`, import.meta.url));
+    } catch (error) {
+      if (error.code === "ENOENT") return response.writeHead(404).end();
+      return response.writeHead(500).end(error.code);
+    }
     response.writeHead(200, { "Content-Type": types[file.split(".").at(-1)] }).end(data);
   });
   server.listen(0, "127.0.0.1");
@@ -19,6 +25,15 @@ async function serve(t) {
   t.after(() => new Promise(resolve => server.close(resolve)));
   return `http://127.0.0.1:${server.address().port}/beach/`;
 }
+
+test("the smoke server distinguishes missing assets from other read failures", async t => {
+  const url = await serve(t);
+  const missing = await fetch(`${url}src/missing.wgsl`);
+  assert.equal(missing.status, 404);
+  const unreadable = await fetch(`${url}src/${"x".repeat(256)}.wgsl`);
+  assert.equal(unreadable.status, 500);
+  assert.equal(await unreadable.text(), "ENAMETOOLONG");
+});
 
 async function open(page, url) {
   await page.goto(url);
