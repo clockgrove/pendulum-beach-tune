@@ -76,17 +76,19 @@ fn barnacles(uv: vec2f, px: f32, light: vec2f, grit: vec4f) -> vec3f {
 }
 
 fn rockWeed(uv: vec2f, grit: vec4f) -> vec3f {
-  let p = vec2f(uv.x - 0.41 * uv.y, uv.y) * vec2f(78.0, 41.0);
+  let p = uv * vec2f(63.0, 51.0);
   var depth = 0.0;
   var blade = vec4f(0.0);
+  var light = vec2f(0.0);
   for (var j = -1; j <= 1; j++) {
     for (var i = -1; i <= 1; i++) {
       let cell = floor(p) + vec2f(f32(i), f32(j));
       let seed = noise(cell + vec2f(95.0, 11.0));
       let q = p - cell - 0.18 - 0.64 * seed.xy;
-      let y = q.y / (0.64 + seed.w * 0.23);
-      let bend = (seed.x - 0.5) * 0.54;
-      let x = q.x + y * (seed.z - 0.5) * 0.74 + bend * y * y;
+      let axis = normalize(vec2f(1.63 * seed.z - 0.52, 0.48 + 0.52 * seed.w));
+      let across = vec2f(axis.y, -axis.x);
+      let y = dot(q, axis) / (0.69 + seed.w * 0.30);
+      let x = dot(q, across) + (seed.x - 0.5) * 0.42 * y * y;
       let fork = smoothstep(-0.44, 0.58, y) * smoothstep(0.15, 0.66, seed.y);
       let bulb = smoothstep(-0.39, 0.32, y) * (1.0 - fork);
       let width = 0.44 + 0.14 * seed.w - 0.27 * fork + (bulb - 0.5) * 0.17;
@@ -94,14 +96,15 @@ fn rockWeed(uv: vec2f, grit: vec4f) -> vec3f {
       let h = 1.0 - side * side - y * y + 0.08 * grit.x;
       if (h > depth) {
         depth = h;
-        blade = vec4f(sign(x) * side, y, seed.z, bulb);
+        blade = vec4f(sign(x) * side, y, seed.w, bulb);
+        let sky = vec2f(-0.51, 0.73);
+        light = vec2f(dot(sky, across), dot(sky, axis));
       }
     }
   }
-  let light = normalize(vec2f(-0.51 + 0.42 * blade.z, 0.73));
   let slope = blade.xy * vec2f(1.0, 0.40 + 0.49 * blade.w);
   let gloss = slope - 0.36 * light + grit.yz * 0.51;
-  let shine = exp(-18.0 * dot(gloss, gloss)) * (0.39 + grit.w * 0.82);
+  let shine = exp(-(14.0 + 21.0 * blade.w) * dot(gloss, gloss)) * (0.32 + 0.23 * blade.w + grit.w * 0.82);
   let olive = vec3f(0.38, 0.44, 0.17) * (0.65 + 0.58 * blade.z + 0.23 * dot(slope, light));
   let spots = smoothstep(0.34, 0.49, grit.x) * (0.18 + shine);
   let color = olive + vec3f(0.76, 0.95, 1.0) * (shine + spots);
@@ -144,9 +147,15 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
               + 0.28 * lamina.y + 0.29 * grain.w + 0.21 * lip;
   let dry = mineral * (vec3f(0.58, 0.61, 0.66) + n.y * 0.30 + gold * diffuse * 0.63);
   let profile = tideProfiles[i32(id)];
-  let height = (point.y - profile.x) * profile.y
-             + 0.13 * fieldA.z + 0.048 * fieldB.y + 0.021 * grain.x;
-  let stone = mix(wet, dry, smoothstep(0.32, 0.49, height)) * cavity;
+  let level = (point.y - profile.x) * profile.y;
+  let uneven = 0.13 * fieldA.z + 0.048 * fieldB.y + 0.021 * grain.x;
+  let height = level + uneven;
+  // Spray reaches the shoulders offshore, leaving the highest mineral exposed.
+  let spray = smoothstep(0.0, 0.11, -bedHeight(shoreRock(i32(id)).center.xz));
+  let cap = smoothstep(0.545, 0.605, level + 0.35 * uneven);
+  let drying = mix(smoothstep(0.32, 0.49, height), cap, spray);
+  let film = wet + spray * vec3f(0.015, 0.035, 0.051) * (0.86 + 0.87 * sky + 0.74 * lip);
+  let stone = mix(film, dry, drying) * cavity;
   let tide = smoothstep(0.012, 0.047, height) * (1.0 - smoothstep(0.25, 0.31, height));
   let spread = fieldA.x + 0.48 * fieldB.z + 0.24 * grain.y;
   let shelter = smoothstep(-0.16, 0.21, fieldA.y);
@@ -184,6 +193,8 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
     }
     life = mix(life, weed, growth);
   }
-  return mix(stone, life * (0.97 + 0.22 * diffuse), colony);
+  let shade = mix(vec3f(1.0), vec3f(0.29, 0.40, 0.53), spray);
+  let growthColor = life * shade * (0.97 + 0.22 * diffuse) + film * (0.47 * spray);
+  return mix(stone, growthColor, colony);
 }
 `;

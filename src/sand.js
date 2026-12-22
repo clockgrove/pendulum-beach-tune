@@ -37,6 +37,10 @@ fn shellFan(uv: vec2f, id: vec4f) -> vec2f {
   return vec2f(atan2(hinge.y, hinge.x) * (83.0 + 18.0 * id.y), length(hinge));
 }
 
+fn shellFragment(id: vec4f) -> bool {
+  return id.w < 0.052 || id.w > 0.117 || id.z > 0.62;
+}
+
 fn strandMaterial(q: vec3f, light: vec3f, eye: vec3f, id: vec4f, width: f32) -> vec3f {
   let uv = q.xy + id.zw * 31.0;
   let mottling = band(4.2 * uv, width * 4.2);
@@ -59,14 +63,20 @@ fn strandMaterial(q: vec3f, light: vec3f, eye: vec3f, id: vec4f, width: f32) -> 
     let worn = smoothstep(0.13, 0.45, mottling.y + 0.16 * speck.x);
     let nacre = mix(coral, ivory, 0.5 + 0.5 * ridge);
     let glint = 0.078 * lip * light.y + (0.036 - 0.024 * ridge) * rings + 0.31 * flecks;
-    let glaze = mix(nacre, ivory, 0.38 * worn + select(0.0, 0.61, id.w < 0.052));
+    let stain = smoothstep(0.22, 0.62, id.z) * (1.0 - worn);
+    let rust = mix(nacre, vec3f(0.54, 0.24, 0.105), stain * (0.36 - 0.24 * ridge));
+    let porcelain = mix(vec3f(0.72, 0.77, 0.88), ivory, id.y);
+    let glaze = mix(rust, porcelain, select(0.38 * worn, 0.78 + 0.21 * id.x, shellFragment(id)));
     return glaze * (0.77 + 0.23 * n.z + 0.15 * dot(n, light)) + vec3f(glint + 0.10 * shine);
   }
   let basalt = mix(vec3f(0.29, 0.243, 0.264), vec3f(0.52, 0.397, 0.288), id.x);
   let slate = mix(vec3f(0.215, 0.252, 0.32), vec3f(0.46, 0.45, 0.407), id.x);
-  let mineral = mix(basalt, slate, smoothstep(0.68, 0.81, id.w));
-  let vein = 0.19 * (1.0 - smoothstep(0.012, 0.05, abs(q.x + 0.4 * q.y + 0.15 * mottling.x)))
-             * smoothstep(0.7, 0.9, id.w) * (1.0 - smoothstep(0.02, 0.09, width));
+  let tint = mix(vec3f(0.61, 0.53, 0.52), vec3f(1.24, 1.10, 0.91), id.z);
+  let mineral = mix(basalt, slate, smoothstep(0.68, 0.81, id.w))
+                * mix(vec3f(1.0), tint, smoothstep(0.06, 0.22, abs(id.w - 0.62)));
+  let seam = q.x + (1.4 * id.y - 0.7) * q.y + id.z - 0.5 + 0.19 * mottling.x;
+  let vein = 0.19 * (1.0 - smoothstep(0.011, 0.04 + 0.09 * id.x, abs(seam)))
+             * smoothstep(0.91, 0.96, id.w) * (1.0 - smoothstep(0.02, 0.09, width));
   let pits = smoothstep(0.42, 0.65, sand.w + speck.y + 0.3 * mottling.z);
   let diffuse = 0.49 + 0.44 * n.z + 0.52 * max(dot(n, light), 0.0);
   return (mineral + vec3f(vein + flecks + 0.13 * mottling.y - 0.11 * pits)) * diffuse
@@ -74,7 +84,7 @@ fn strandMaterial(q: vec3f, light: vec3f, eye: vec3f, id: vec4f, width: f32) -> 
 }
 
 fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> vec3f {
-  let cellSize = select(0.084, 0.026, fine);
+  let cellSize = select(0.084, 0.018, fine);
   let cell = floor(point.xz / cellSize);
   var visibility = 1.0;
   var nearest = 0.0;
@@ -88,7 +98,7 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let deposit = noise(site * vec2f(0.123, 0.081)).xy;
       let tide = abs(ij.x * cellSize - 1.1 - 0.64 * sin(site.y * 0.021) - 0.44 * deposit.y);
       let bank = (1.0 - smoothstep(0.26, 1.31, tide)) * smoothstep(0.27, 0.77, deposit.x);
-      let shingle = smoothstep(0.68, 0.86, bank);
+      let shingle = smoothstep(0.58, 0.79, bank);
       if (fine && shingle == 0.0) { continue; }
       let address = vec2i(ij) + vec2i(floor(ij.yx / 379.0)) * 173 + select(0, 137, fine);
       let id = textureLoad(field, address & vec2i(511), 0);
@@ -96,7 +106,7 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let center = (ij + vec2f(0.16) + 0.68 * id.xy) * cellSize;
       let scale = fract(17.7 * id.x + 3.6 * id.z);
       let pebble = mix(0.011 + 0.035 * scale, 0.027 + 0.022 * scale, shingle);
-      let radius = select(pebble, 0.005 + 0.012 * scale, fine);
+      let radius = select(pebble, 0.006 + 0.007 * scale, fine);
       let weight = 1.0 - smoothstep(0.24, 0.71, px / radius);
       let offset = (point.xz - center) / radius;
       if (weight == 0.0 || dot(offset, offset) > 25.0) { continue; }
@@ -105,7 +115,8 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let angle = 35.3 * id.y;
       let axis = vec2f(cos(angle), sin(angle));
       let spin = mat2x2f(axis.x, -axis.y, axis.y, axis.x);
-      let size = vec3f(0.59 + 0.34 * id.w, 1.0, select(0.35 + 0.09 * id.x, 0.21, id.w < 0.052));
+      let broken = id.w < 0.16 && shellFragment(id);
+      let size = vec3f(0.59 + 0.34 * id.w, 1.0, select(0.35 + 0.09 * id.x, 0.21, broken));
       let burial = 0.23 + 0.24 * id.y;
       let local = vec3f(spin * offset / size.xy, burial);
       let light = vec3f(spin * sun.xz, sun.y - sun.x * 0.039);
@@ -114,7 +125,7 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let penumbra = 0.056 + 0.032 * approach + 0.6 * px / radius;
       let shade = 1.0 - smoothstep(1.0 - penumbra, 1.0 + penumbra, length(local + approach * beam));
       let contact = 1.0 - smoothstep(0.91, 1.34, length(local));
-      visibility = min(visibility, 1.0 - weight * (0.41 * shade + 0.39 * contact));
+      visibility = min(visibility, 1.0 - weight * (select(0.41, 0.59, fine) * shade + 0.39 * contact));
       if (dot(offset, offset) > 8.0) { continue; }
 
       // Intersect back from the bed, retaining the surface closest to the eye.
@@ -128,10 +139,15 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       if (id.w < 0.16) {
         let lip = cos(shellFan(uv, id).x) * (1.0 - smoothstep(0.04, 0.18, px / radius));
         shape = 0.32 * uv.x * uv.y * uv.y + 0.074 * lip;
-        if (id.w < 0.052) {
-          let fracture = max(uv.x + 0.47 * uv.y, -uv.y - 0.26 * uv.x) - 0.52;
-          shape -= 3.2 * max(0.0, fracture + 0.11 * band(18.0 * uv, 18.0 * px / radius).x);
+        if (broken) {
+          let fracture = max(uv.x + (id.y - 0.4) * uv.y, -uv.y - id.x * uv.x) - 0.27 - 0.44 * id.z;
+          shape -= 4.2 * max(0.0, fracture + 0.15 * band(18.0 * uv, 18.0 * px / radius).x);
         }
+      } else {
+        let angularity = smoothstep(0.04, 0.18, abs(id.w - 0.62));
+        let cut = max(uv.x + id.z * uv.y, -uv.y + (id.x - 0.5) * uv.x) - 0.54 - 0.39 * id.y;
+        let corners = 0.47 * uv.x * uv.x * uv.y * uv.y + 0.12 * uv.x * uv.y;
+        shape += angularity * (corners - 2.8 * max(0.0, cut));
       }
       let rim = 1.0 + shape - dot(closest, closest);
       let edge = max(0.001, 1.6 * px / radius);
@@ -156,7 +172,7 @@ fn scatterColor(point: vec3f, ray: vec3f, px: f32, base: vec3f) -> vec3f {
   var bed = base;
   // Include the bank's full lateral drift and the fine layer's shadow casters.
   let strand = 1.32 + 0.64 * sin(point.z * 0.25);
-  if (px < 0.013 && abs(point.x - strand) < 1.02) {
+  if (px < 0.013 && abs(point.x - strand) < 1.07) {
     bed = strandLayer(point, ray, px, bed, true);
   }
   return strandLayer(point, ray, px, bed, false);
