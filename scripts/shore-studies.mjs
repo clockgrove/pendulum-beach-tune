@@ -6,11 +6,29 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { measure, readImage } from "./look-metrics.mjs";
 
+// x and z are in metres, height is above the local bed, and angles are in radians.
+// Scale multiplies the image plane dimensions at unit distance. Smaller values zoom in.
 const cameras = {
-  "dry-sand-ripples": { x: 4.45, z: 0, heightMeters: 0.55, yaw: 0, pitch: -0.675, scale: 1 },
-  "waterline-rocks": { x: 1.96, z: 13.81, heightMeters: 2.1, yaw: -0.39, pitch: -0.027, scale: 1 },
-  "intertidal-detail": { x: 1.61, z: 6.15, heightMeters: 0.124, yaw: Math.PI, pitch: 0, scale: 0.63 },
-  "shells-pebbles": { x: 1.77975, z: 1.57324, heightMeters: 0.253, yaw: 1.88772, pitch: -Math.PI / 2, scale: 1 },
+  // Sunlit and shaded slopes across the dry ripple train.
+  "dry-sand-ripples": {
+    x: 11.034601, z: -39.511538, heightMeters: 0.442654,
+    yaw: -0.036783, pitch: -0.64491, scale: 1,
+  },
+  // Catch the wash beside the low rock just offshore of the first group.
+  "waterline-rocks": {
+    x: -1.441673, z: 3.59861, heightMeters: 1.811847,
+    yaw: -0.272871, pitch: -0.142948, scale: 0.705122, time: 2.666061,
+  },
+  // Barnacles and weed on the back of the first boulder.
+  "intertidal-detail": {
+    x: 1.940706, z: 6.192258, heightMeters: 0.115536,
+    yaw: -2.972434, pitch: 0.022027, scale: 0.489883,
+  },
+  // Look straight down at the fluted shell among the pebbles.
+  "shells-pebbles": {
+    x: 1.779477, z: 1.57571, heightMeters: 0.271876,
+    yaw: 1.925114, pitch: -Math.PI / 2, scale: 1,
+  },
 };
 
 async function renderStudy(cameras) {
