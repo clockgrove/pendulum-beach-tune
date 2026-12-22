@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createQuality, TIERS } from '../src/quality.js';
+
+function drive(quality, frames, interval, cost) {
+  for (let i = 0; i < frames; i++) quality.sample(interval, cost);
+}
+
+const at60 = 1000 / 60;
+const at120 = 1000 / 120;
+
+test('the same 60 fps holds high on a 60 Hz display and misses on a 120 Hz display', () => {
+  const normal = createQuality({ refreshMs: at60 });
+  const fast = createQuality({ refreshMs: at120 });
+  drive(normal, 60, at60, 12);
+  drive(fast, 60, at60, 12);
+  assert.equal(normal.tier, 2);
+  assert.equal(fast.tier, 1);
+  drive(fast, 60, at60, 12);
+  assert.equal(fast.tier, 0);
+  drive(fast, 240, at120, 5);
+  assert.equal(fast.tier, 1);
+  drive(fast, 240, at120, 6);
+  assert.equal(fast.tier, 2);
+});
+
+test('isolated stalls and intervals near the boundary do not change the tier', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  quality.sample(400, 390);
+  drive(quality, 29, at60, 12);
+  assert.equal(quality.tier, 2);
+  drive(quality, 30, 2 * at60, 23);
+  assert.equal(quality.tier, 1);
+  for (let i = 0; i < 20; i++) {
+    drive(quality, 14, at60, 10);
+    quality.sample(2 * at60, 19);
+    assert.equal(quality.tier, 1);
+  }
+  drive(quality, 240, at60, 16);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+});
+
+test('a failed promotion settles until the lower tier gets cheaper', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 30, 2 * at60, 21);
+  drive(quality, 120, at60, 11);
+  assert.equal(quality.tier, 2);
+  drive(quality, 30, 2 * at60, 21);
+  for (let frame = 0; frame < 1200; frame++) {
+    quality.sample(at60, 10.8);
+    assert.equal(quality.tier, 1);
+  }
+  drive(quality, 120, at60, 8);
+  assert.equal(quality.tier, 2);
+});
+
+test('a manual tier holds until automatic selection starts with fresh timing', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 29, 2 * at60, 22);
+  for (const [index, { name }] of TIERS.entries()) {
+    quality.select(name);
+    assert.equal(quality.mode, name);
+    drive(quality, 120, 2 * at60, 22);
+    assert.equal(quality.tier, index);
+    drive(quality, 240, at60, 7);
+    assert.equal(quality.tier, index);
+  }
+  quality.select('auto');
+  assert.equal(quality.mode, 'auto');
+  quality.sample(2 * at60, 22);
+  assert.equal(quality.tier, 2);
+  drive(quality, 29, 2 * at60, 22);
+  assert.equal(quality.tier, 1);
+});
+
+test('software remains on the lowest tier even with headroom and manual requests', () => {
+  const quality = createQuality({ software: true, refreshMs: at60 });
+  quality.select('high');
+  drive(quality, 600, at60, 4);
+  assert.equal(quality.tier, 0);
+  assert.equal(quality.mode, 'auto');
+});
