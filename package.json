@@ -1,0 +1,11 @@
+{
+  "name": "beach",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  }
+}
