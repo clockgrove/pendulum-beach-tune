@@ -166,10 +166,9 @@ fn traceRocks(origin: vec3f, ray: vec3f, limit: f32) -> RockHit {
     let d = v / scale;
     let span = rockIntervals(r, p, d);
     if (span.clearance < 0.0 || span.exit < span.entry) { continue; }
-    let offset = select(span.entry, span.exit, span.entry < -t * scale);
-    let depth = t + offset / scale;
+    let depth = t + span.entry / scale;
     if (depth > 0.0 && depth < hit.t) {
-      hit = RockHit(depth, rockNormal(r, p + d * offset), f32(i));
+      hit = RockHit(depth, rockNormal(r, p + d * span.entry), f32(i));
     }
   }
   return hit;
