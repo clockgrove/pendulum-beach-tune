@@ -122,10 +122,10 @@ fn beach(p: vec2f, px: f32, wet: f32, grain: vec4f) -> vec3f {
 
 // Beyond the breakers a pixel spans many facets. Resolve their light in angular bands.
 fn offshore(ray: vec3f, pixel: f32, t: f32) -> vec3f {
-  let q = vec2f(121.0 * ray.x + 67.0 * ray.z, 215.0 * ray.y) + vec2f(view.seed, -0.11 * t);
-  let broad = band(q, 215.0 * pixel);
-  let fine = band(2.63 * q + 1.2 * broad.zw + vec2f(0.07 * t, 9.8), 566.0 * pixel);
-  let facet = 0.72 * broad.x + fine.y;
+  let q = vec2f(75.0 * ray.x + 42.0 * ray.z, 360.0 * ray.y) + vec2f(view.seed, -0.11 * t);
+  let broad = band(q, 360.0 * pixel);
+  let fine = band(vec2f(2.52, 1.71) * q + 0.22 * broad.zw + vec2f(0.07 * t, 9.8), 616.0 * pixel);
+  let facet = 0.83 * broad.x + 1.07 * fine.y;
   let glint = smoothstep(0.06, 0.25, facet);
   let offset = distance(ray.xz, sun.xz);
   let glow = exp(-6.0 * offset);
@@ -140,24 +140,25 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
   let world = ground + vec2f(0.0, view.z);
   let p = world + vec2f(0.0, view.seed * 9.87);
   let px = max(footprint.x, footprint.y);
-  let coastWidth = footprint.x + 0.18 * footprint.y;
+  let shoreDetail = 1.0 - smoothstep(0.27, 1.28, footprint.y);
+  let coastWidth = footprint.x + 0.18 * min(footprint.y, 1.28);
   let sand = roughness(p * vec2f(3.2, 0.92), coastWidth * 4.0);
   let grain = band(p * 194.0, px * 194.0);
   let bay = 0.62 * sin(0.23 * world.y - 0.46) + 0.47 * sin(0.064 * world.y);
-  let across = world.x - bay - 0.47 * sand.y;
+  let across = world.x - shoreDetail * bay - 0.47 * sand.y;
   let wet = 1.0 - smoothstep(0.57, 1.76, across + 0.6 * sand.z + 0.038 * grain.x);
   var color = beach(p, px, wet, grain);
   if (wet > 0.0) {
     let phase = 0.92 * t - 0.28 * world.y + 0.5 * sand.w;
     let tide = 0.41 * sin(phase) + 0.11 * sin(phase * 2.0 + 0.78);
-    let water = tide - across + 0.024 * grain.w;
+    let water = shoreDetail * tide - across + 0.024 * grain.w;
     let swash = smoothstep(-coastWidth, coastWidth, water);
-    let sea = smoothstep(0.04, 1.97, water);
+    let sea = smoothstep(0.04 - footprint.x, 1.97 + footprint.x, water);
     let run = max(-across + 0.35, 0.0);
     let cycle = 1.74 * log(1.0 + run * 0.25) + 0.146 * t
               - 0.029 * world.y + 0.16 * sand.z;
     let crest = fract(cycle + 0.12) - 0.36;
-    let swell = sin(cycle * 6.283 - 1.51);
+    let swell = shoreDetail * sin(cycle * 6.283 - 1.51);
     let surge = vec2f(0.33 * t, -0.08 * t);
     let rolling = roughness((p - surge) * vec2f(1.45, 0.68), px * 1.45);
     let chop = p + rolling.xy * 0.26 + vec2f(swell * 0.12, 0.0);
@@ -203,7 +204,7 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
     let surf = spray * smoothstep(0.4, 0.87, run) * (1.0 - smoothstep(3.5, 18.0, run));
     let holes = smoothstep(0.16, 0.29, froth.z + 0.55 * bubbles.y);
     let foam = max(rim * (0.91 + 0.5 * bubbles.y), max(wake, surf) * (1.0 - 0.86 * holes));
-    let detail = 1.0 - smoothstep(0.12, 0.86, coastWidth);
+    let detail = shoreDetail * (1.0 - smoothstep(0.12, 0.86, coastWidth));
     let shadow = 1.0 - smoothstep(0.0, 0.031 + coastWidth, abs(water + 0.013));
     color *= 1.0 - 0.38 * shadow * detail;
     let white = vec3f(0.88, 0.817, 0.747) + vec3f(0.38 * froth.x + 0.22 * bubbles.x)
