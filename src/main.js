@@ -117,13 +117,20 @@ function fail(error) {
 
 async function start() {
   const { draw, device, software } = await createRenderer(canvas);
-  const calibration = [];
+  const windowSize = 12;
+  const gaps = [];
+  let lastCallback;
+  let refreshMs;
+  let probeMs = 0;
+  let checkedMs = 0;
+  let retryWithHeadroom = false;
+  let cheapFrames = 0;
   let quality;
   let animation = 0;
   let pending = 0;
   let stopped = false;
   let generation = 0;
-  let previous;
+  let lastDraw;
   let elapsed = 0;
   let frames = 0;
   let time = frozenTime ?? 0;
@@ -147,8 +154,8 @@ async function start() {
   function resetTiming() {
     generation++;
     window.beachReady = false;
-    previous = undefined;
-    elapsed = frames = 0;
+    lastDraw = undefined;
+    elapsed = frames = cheapFrames = 0;
     timing.textContent = live ? 'Measuring…' : 'Frozen';
   }
 
@@ -161,12 +168,15 @@ async function start() {
     resetTiming();
   }
   select.onchange = () => {
+    gaps.length = probeMs = checkedMs = 0;
     quality.select(select.value);
     showQuality();
     requestFrame();
   };
 
   function measure(interval, cost) {
+    if (cost >= 0.9 * refreshMs) cheapFrames = 0;
+    else if (cheapFrames < windowSize) cheapFrames++;
     const before = quality.tier;
     quality.sample(interval, cost);
     if (before !== quality.tier) {
@@ -183,29 +193,58 @@ async function start() {
     }
   }
 
+  function setRefresh(ms) {
+    refreshMs = ms;
+    checkedMs = 0;
+    quality = createQuality({ software, refreshMs });
+    showQuality();
+  }
+
+  function close(a, b) {
+    return Math.abs(a - b) < b * 0.06;
+  }
+
+  function calibrating(gap) {
+    if (!live || software || (quality && quality.mode !== 'auto')) return false;
+
+    if (gap > 0) gaps.push(gap);
+    if (gaps.length < (probeMs ? 5 : windowSize)) return !quality || probeMs > 0;
+
+    const ms = gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+    const stable = gaps.filter(gap => close(gap, ms)).length >= gaps.length * 0.75;
+    gaps.length = 0;
+    if (!quality) {
+      setRefresh(ms);
+    } else if (probeMs) {
+      if (!pending && stable && close(ms, probeMs) && !close(ms, refreshMs)) setRefresh(ms);
+      probeMs = 0;
+    } else if (stable) {
+      if (close(ms, refreshMs)) checkedMs = 0;
+      else if (ms < refreshMs) setRefresh(ms);
+      else if (!close(ms, checkedMs) || (retryWithHeadroom && cheapFrames === windowSize)) {
+        // Confirm a slowdown without submissions. Retry once if the GPU load subsides.
+        retryWithHeadroom = cheapFrames < windowSize;
+        checkedMs = probeMs = ms;
+        generation++;
+        lastDraw = undefined;
+        return true;
+      }
+    }
+    return false;
+  }
+
   async function frame(now) {
     animation = 0;
-    if (!quality) {
-      // Measure unloaded animation callbacks before the first GPU submission.
-      if (live && !software && calibration.length < 13) {
-        calibration.push(now);
-        requestFrame();
-        return;
-      }
-      const gaps = calibration.slice(1).map((t, i) => t - calibration[i]);
-      const refreshMs = gaps.sort((a, b) => a - b)[6] || 1000 / 60;
-      quality = createQuality({ software, refreshMs });
-      showQuality();
-    }
-    if (pending >= 2) {
+    const gap = now - (lastCallback ?? now);
+    lastCallback = now;
+    if (live) time += gap / 1000;
+    const moving = move(Math.min(gap / 1000, 0.05));
+    if (calibrating(gap) || pending >= 2) {
       requestFrame();
       return;
     }
-    const interval = now - (previous ?? now);
-    const dt = Math.min(interval / 1000, 0.05);
-    const moving = move(dt);
-    previous = now;
-    if (live) time += dt;
+    const interval = now - (lastDraw ?? now);
+    lastDraw = now;
     if (live || moving) requestFrame();
 
     const scale = devicePixelRatio * TIERS[quality.tier].scale;
@@ -231,11 +270,13 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     cancelAnimationFrame(animation);
     animation = 0;
-    calibration.length = 0;
+    lastCallback = undefined;
+    gaps.length = probeMs = checkedMs = 0;
     resetTiming();
     requestFrame();
   });
   window.addEventListener('resize', requestFrame);
+  if (!live || software) setRefresh(1000 / 60);
   requestFrame();
 }
 
