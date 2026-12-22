@@ -11,7 +11,7 @@ export function createQuality({ software, refreshMs }) {
   const promotionWindows = 4;
   const sustainedWindows = 20;
   const retryBelow = TIERS.map(() => Infinity);
-  const previousRun = TIERS.map(() => 0);
+  const recentRuns = TIERS.map(() => []);
   let mode = 'auto';
   let tier = software ? 0 : highest;
   let frames = 0;
@@ -23,12 +23,19 @@ export function createQuality({ software, refreshMs }) {
   let totalCost = 0;
 
   function setTier(next) {
-    // A periodic overload can recur one promotion delay earlier in the next run.
-    const recurring = next < tier && Math.abs(runWindows - previousRun[tier]) <= promotionWindows;
+    // Overload intervals can alternate, and a promotion delay can shorten a run.
+    const runs = recentRuns[tier];
+    const recurring = next < tier && runs.some(previous =>
+      Math.abs(runWindows - previous) <= promotionWindows ||
+      (runWindows >= previous / 2 && runWindows <= previous * 2)
+    );
     if (successfulWindows === sustainedWindows && !recurring) {
       retryBelow.fill(Infinity, 0, tier + 1);
     }
-    if (next < tier) previousRun[tier] = runWindows;
+    if (next < tier) {
+      if (runs.length === 4) runs.shift();
+      runs.push(runWindows);
+    }
     tier = next;
     frames = elapsed = 0;
     stallDebtMs = runWindows = 0;
@@ -41,7 +48,7 @@ export function createQuality({ software, refreshMs }) {
     mode = choice;
     setTier(mode === 'auto' ? highest : index);
     retryBelow.fill(Infinity);
-    previousRun.fill(0);
+    for (const runs of recentRuns) runs.length = 0;
   }
 
   function sample(intervalMs, costMs) {

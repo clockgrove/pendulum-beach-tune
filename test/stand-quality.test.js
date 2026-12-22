@@ -201,6 +201,38 @@ test('long periodic overloads retain the failed promotion after ten steady secon
   assert.equal(quality.tier, 2);
 });
 
+test('alternating overload intervals settle on Medium until it gets cheaper', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  const changes = [];
+  let frame = 0;
+  for (const good of [625, 775, 625, 775, 625, 775]) {
+    for (let i = 0; i < good + 5 + 120; i++) {
+      const tier = quality.tier;
+      const stalled = tier === 2 && i >= good && i < good + 5;
+      quality.sample(stalled ? 250 : at60, tier === 2 ? 14 : 9);
+      frame++;
+      if (quality.tier !== tier) changes.push(frame);
+    }
+  }
+  assert.deepEqual(changes, [630, 750, 1530]);
+  assert.equal(quality.tier, 1);
+  drive(quality, 60, at60, 9); // Complete the current promotion window.
+  drive(quality, 120, at60, 7);
+  assert.equal(quality.tier, 2);
+});
+
+test('a longer intervening run does not erase a recurring High overload', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  for (const good of [625, 1795, 625]) {
+    assert.equal(quality.tier, 2);
+    drive(quality, good, at60, 14);
+    drive(quality, 5, 250, 14);
+    assert.equal(quality.tier, 1);
+    drive(quality, 120, at60, 9);
+  }
+  assert.equal(quality.tier, 1);
+});
+
 test('a manual tier holds until automatic selection starts with fresh timing', () => {
   const quality = createQuality({ refreshMs: at60 });
   drive(quality, 29, 2 * at60, 22);
