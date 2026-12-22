@@ -12,3 +12,4 @@ Third-party libraries and assets in this repository, each with its source and li
 | semver | [npm/node-semver](https://github.com/npm/node-semver) | ISC |
 | @emnapi/runtime (optional WebAssembly support) | [emnapi](https://github.com/toyobayashi/emnapi) | MIT |
 | tslib (optional WebAssembly support) | [microsoft/tslib](https://github.com/microsoft/tslib) | 0BSD |
+| Playwright and Playwright Core (browser tests) | [Microsoft Playwright](https://github.com/microsoft/playwright) | [Apache-2.0](https://github.com/microsoft/playwright/blob/main/LICENSE) |

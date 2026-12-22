@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Malibu · Golden hour</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <canvas aria-label="Malibu at golden hour. Drag or use the arrow keys to look around."></canvas>
+  <div id="controls" hidden>
+    <div class="panel performance">
+      <label>
+        <span id="tier"></span>
+        <span id="mode"></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+        <select id="quality" aria-label="Quality" aria-describedby="tier timing">
+          <option value="auto">Automatic</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
+      <span id="timing"></span>
+    </div>
+    <div class="panel movement">
+      <span>Walk</span>
+      <button id="forward" aria-label="Walk forward" title="Walk forward (W)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+      </button>
+      <button id="backward" aria-label="Walk backward" title="Walk backward (S)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+      </button>
+      <button id="crouch" title="Change eye height (C)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M12 3v12m-5-5 5 5 5-5"/></svg>
+        <span>Crouch</span>
+      </button>
+    </div>
+  </div>
+  <p role="status">Opening the beach…</p>
+</body>
+</html>
