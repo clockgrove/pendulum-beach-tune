@@ -91,11 +91,12 @@ fn coast(ray: vec3f, pixel: f32, sky: vec3f) -> vec3f {
                        + 0.029 * ridges.xyz + vec3f(0.095 * max(0.0, ray.x)));
   let mask = smoothstep(vec3f(ray.y - pixel), vec3f(ray.y + pixel), height)
              * smoothstep(vec3f(0.0), vec3f(pixel * 2.0), height);
-  let slopes = roughness(profile * vec2f(3.1, 0.6) + vec2f(ray.y * 19.0, ray.y * 7.2),
-                          pixel * 26.0);
+  let rockFace = vec2f(azimuth * 20.0 + 7.0 * ray.y, ray.y * 27.0 + 1.2 * view.seed);
+  let slopes = roughness(rockFace + 1.32 * hills.wz + 0.43 * ridges.xy, pixel * 34.0);
   let haze = vec3f(1.0, 0.731, 0.51) * exp(-6.0 * distance(ray, sun));
   let rock = vec3f(0.305, 0.272, 0.288) + vec3f(0.36, 0.24, 0.15)
-             * (slopes.x + 0.75 * slopes.z - ray.y);
+             * (0.81 * slopes.x + 0.68 * ridges.z + 0.49 * slopes.z - ray.y)
+             + vec3f(0.09, 0.053, 0.031) * exp(-24.0 * max(ray.y, 0.0));
   var color = mix(sky, vec3f(0.73, 0.568, 0.528) + haze * 0.39, mask.x);
   color = mix(color, mix(rock, vec3f(0.85, 0.667, 0.576), 0.48) + haze * 0.33, mask.y);
   color = mix(color, rock + haze * 0.28, mask.z);
@@ -104,17 +105,34 @@ fn coast(ray: vec3f, pixel: f32, sky: vec3f) -> vec3f {
 
 fn beach(p: vec2f, px: f32, wet: f32, grain: vec4f) -> vec3f {
   let dunes = roughness(p * vec2f(1.75, 0.78), 1.75 * px);
-  let phase = p.x * 61.0 + p.y * 9.1 + 10.0 * dunes.x + 3.6 * dunes.z;
-  let ripple = sin(phase) - 0.37 * sin(2.0 * phase);
-  let resolved = 1.0 - smoothstep(0.009, 0.056, px);
-  let slope = ripple * resolved * (0.58 + dunes.w);
+  let phase = p.x * 49.0 + p.y * 5.4 + 17.0 * dunes.x + 5.6 * dunes.z;
+  let ridge = sin(phase) - 0.28 * sin(2.0 * phase);
+  let drift = sin(p.x * 38.0 - p.y * 7.4 + 12.0 * dunes.w);
+  let resolved = 1.0 - smoothstep(0.009, 0.053, px);
+  let slope = mix(ridge, drift, smoothstep(-0.15, 0.24, dunes.z))
+              * resolved * (0.48 + 1.35 * dunes.w);
   let grit = band(p * 82.0, px * 82.0);
-  let particles = grit.x * 0.17 + grain.y * 0.2;
+  let particles = grit.x * 0.21 + grain.y * 0.23;
   let loose = vec3f(0.68, 0.526, 0.384) + vec3f(0.109, 0.076, 0.048) * slope;
   let packed = vec3f(0.351, 0.254, 0.203);
   let flecks = smoothstep(0.245, 0.42, grit.z + 0.58 * grain.x);
   return mix(loose, packed, wet) + vec3f(particles - 0.18 * flecks)
          + vec3f(0.21, 0.17, 0.15) * (dunes.y + dunes.w);
+}
+
+// Beyond the breakers a pixel spans many facets. Resolve their light in angular bands.
+fn offshore(ray: vec3f, pixel: f32, t: f32) -> vec3f {
+  let q = vec2f(121.0 * ray.x + 67.0 * ray.z, 215.0 * ray.y) + vec2f(view.seed, -0.11 * t);
+  let broad = band(q, 215.0 * pixel);
+  let fine = band(2.63 * q + 1.2 * broad.zw + vec2f(0.07 * t, 9.8), 566.0 * pixel);
+  let facet = 0.72 * broad.x + fine.y;
+  let glint = smoothstep(0.06, 0.25, facet);
+  let offset = distance(ray.xz, sun.xz);
+  let glow = exp(-6.0 * offset);
+  let column = exp(-offset * (31.0 - 102.0 * min(-ray.y, 0.15)));
+  let sea = mix(vec3f(0.17, 0.235, 0.262), vec3f(0.44, 0.333, 0.235), glow);
+  let chop = 0.29 * facet + 0.088 * broad.z;
+  return sea + vec3f(chop) + gold * column * (0.15 + 2.0 * glint * glint);
 }
 
 fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
@@ -146,12 +164,11 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
     let facets = roughness(chop * vec2f(2.3, 3.8) - 1.4 * surge, px * 3.8);
     let ripple = band(chop * vec2f(9.5, 17.0) - surge * 2.1, px * 17.0);
     let small = band(chop * vec2f(21.0, 35.0) + surge * 2.4, px * 35.0);
-    let far = band(vec2f(ray.x * 105.0 + ray.z * 65.0, ray.y * 408.0), pixel * 408.0);
-    let distant = 1.0 - smoothstep(0.016, 0.11, -ray.y);
+    let distant = 1.0 - smoothstep(0.057, 0.16, -ray.y);
     let waves = rolling.xy * 0.41 + facets.xy * 0.64 + ripple.xy * 0.21 + small.xy * 0.15
               + vec2f(swell * 0.125, swell * -0.026);
     let gloss = 0.012 * sand.xw + 0.005 * grain.xz;
-    let slope = mix(gloss, mix(waves, far.xy * 0.49, distant), 0.19 * swash + 0.81 * sea);
+    let slope = mix(gloss, waves, 0.19 * swash + 0.81 * sea);
     let normal = normalize(vec3f(slope.x, 1.0, slope.y));
     let reflected = reflect(ray, normal);
     let mirror = coast(reflected, pixel + 0.004, atmosphere(reflected));
@@ -170,16 +187,22 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
     let path = exp(-abs(delta.x) * 18.0 - abs(delta.y) * 4.6);
     color += wet * (gold * path * 0.58 + vec3f(1.0, 0.82, 0.49) * sparkle);
 
+    if (distant > 0.0) {
+      color = mix(color, offshore(ray, pixel, t), distant * sea);
+    }
     let drift = p - vec2f(0.23 * tide + 0.07 * t, 0.033 * t);
-    let froth = roughness((drift + 0.067 * rolling.zw) * 12.0, px * 12.0);
-    let bubbles = band(drift * 50.0, px * 50.0);
-    let lace = froth.y + 0.38 * bubbles.z + 0.6 * rolling.w;
+    let cells = (drift + 0.067 * rolling.zw) * vec2f(16.0, 10.0);
+    let cellWidth = max(footprint.x * 16.0, footprint.y * 10.0);
+    let froth = roughness(cells, cellWidth);
+    let bubbles = band(cells * 4.1, cellWidth * 4.1);
+    let lace = froth.y + 0.49 * bubbles.z + 0.58 * rolling.w;
     let rim = 1.0 - smoothstep(0.008, 0.034 + coastWidth, abs(water - 0.014));
-    let wake = smoothstep(0.245, 0.37, lace + 0.16 * exp(-water * 3.5)) * swash;
-    let breaker = abs(crest + 0.16 * rolling.x + 0.043 * froth.w);
-    let spray = 1.0 - smoothstep(0.011, 0.133, breaker - 0.19 * lace);
+    let wake = smoothstep(0.242, 0.345, lace + 0.16 * exp(-water * 3.5)) * swash;
+    let breaker = abs(crest + 0.16 * rolling.x + 0.078 * froth.w);
+    let spray = 1.0 - smoothstep(0.038, 0.074 + 0.23 * coastWidth, breaker - 0.24 * lace);
     let surf = spray * smoothstep(0.4, 0.87, run) * (1.0 - smoothstep(3.5, 18.0, run));
-    let foam = max(rim * (0.91 + 0.5 * bubbles.y), max(wake, surf));
+    let holes = smoothstep(0.16, 0.29, froth.z + 0.55 * bubbles.y);
+    let foam = max(rim * (0.91 + 0.5 * bubbles.y), max(wake, surf) * (1.0 - 0.86 * holes));
     let detail = 1.0 - smoothstep(0.12, 0.86, coastWidth);
     let shadow = 1.0 - smoothstep(0.0, 0.031 + coastWidth, abs(water + 0.013));
     color *= 1.0 - 0.38 * shadow * detail;
@@ -204,11 +227,18 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
   let depression = max(ray.x * 0.039, 0.0) - ray.y;
   let ground = view.eye * ray.xz / max(depression, 0.0001);
   let footprint = fwidth(ground);
+  var horizon = depression;
+  if (abs(depression) < 0.016 && ray.x > 0.0) {
+    let toe = roughness(vec2f(ray.x * 34.0, view.seed), 34.0 * pixel).x;
+    horizon -= (0.004 + 0.009 * toe) * smoothstep(0.0, 0.20, ray.x);
+  }
   var color: vec3f;
-  if (depression > 0.0) {
+  if (horizon > -pixel) {
     color = surface(ray, ground, footprint, pixel);
-  } else {
-    color = coast(ray, pixel, daylight(ray, pixel));
+  }
+  if (horizon < pixel) {
+    let sky = coast(ray, pixel, daylight(ray, pixel));
+    color = mix(sky, color, smoothstep(-pixel, pixel, horizon));
   }
   let dither = textureLoad(field, vec2i(position.xy) % vec2i(512), 0).w - 0.5;
   return vec4f(color + vec3f(dither / 255.0), 1.0);
