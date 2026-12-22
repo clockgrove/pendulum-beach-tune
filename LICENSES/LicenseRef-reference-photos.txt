@@ -1,1 +1,3 @@
 Each photograph in reference/ is under the licence its row in reference/SOURCES.md names (CC0 1.0, CC BY 2.0, CC BY-SA 3.0 or CC BY-SA 4.0), credited there to its author and source.
+
+Both panels of docs/swash-comparison.png reproduce swash-foam.jpg (Wave Receding on the Sand by Alabama Extension, ACES, Justin Miller) under CC0 1.0. See reference/SOURCES.md for the source and preparation details.

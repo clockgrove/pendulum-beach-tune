@@ -1,6 +1,8 @@
 # Beach look references
 
-Six photographs of real sandy beaches, the bar for the scene's look. Each file was re-encoded to JPEG at 1280 px on the long side, quality 82, with all metadata removed. The licence of each source applies to its file; credit as shown.
+These photographs from Wikimedia Commons show the light, materials and weather to match in the scene. See the [look studies](../docs/LOOK.md) for measured targets and comparison instructions.
+
+Each photograph keeps its source licence. The terms are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 | File | Role | Title (Commons) | Author | Licence | Source |
 |---|---|---|---|---|---|
@@ -10,8 +12,27 @@ Six photographs of real sandy beaches, the bar for the scene's look. Each file w
 | `dry-sand-ripples.jpg` | Dry wind ripples lit by a low sun | Carpinteria State Beach (15806142661) | Tony Webster | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Carpinteria_State_Beach_(15806142661).jpg |
 | `open-sea-glitter.jpg` | Open sea toward a low sun, glitter path | Norderney, Strand, Sonnenuntergang -- 2025 -- 9089 | Dietmar Rabich | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Norderney,_Strand,_Sonnenuntergang_--_2025_--_9089.jpg |
 | `sky-golden-hour.jpg` | Sky gradient over the sea at sunset | Sunset in Jazan | MrJoker07 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Sunset_in_Jazan.jpg |
+| `swash-eye.jpg` | Eye-height view along the swash at sunset | Salt-creek-beach-sunset | David Em | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Salt-creek-beach-sunset.jpg |
+| `sand-caustics.jpg` | Caustics on sand under clear shallow water | Caustics Shallow Water Pic1 | Peacelovedeathmetal2 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Caustics_Shallow_Water_Pic1.png |
+| `intertidal-detail.jpg` | Barnacles and wet seaweed on rock | Barnacles seaweed fucus spiralis NS | Paul Harrison | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Barnacles_seaweed_fucus_spiralis_NS.jpg |
+| `shells-pebbles.jpg` | Shell relief and pebble texture | Pebbles and Shells, Paignton Beach | Partonez | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Pebbles_and_Shells,_Paignton_Beach.jpg |
+| `waterline-rocks.jpg` | Wet rocks at the waterline in low sun | Sandy rocks at sunset | JosephAmodio | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Sandy_rocks_at_sunset.jpg |
+| `swell-light.jpg` | Sun through an offshore swell at golden hour | Costa Adeje (Tenerife, Spain), Playa del Veril -- 2026 -- 5300 | Dietmar Rabich / Wikimedia Commons | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Costa_Adeje_(Tenerife,_Spain),_Playa_del_Veril_--_2026_--_5300.jpg |
+| `cloud-shadows.jpg` | Scattered clouds and their shadows on the sea from above | Cloud shadows on the sea | Joi (Joichi Ito) | CC BY 2.0 | https://commons.wikimedia.org/wiki/File:Cloud_shadows_on_the_sea.jpg |
+| `overcast.jpg` | Soft grey light at water level | Wavy sea and overcast sky (Unsplash) | Jeremy Bishop (tidesinourveins) | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Wavy_sea_and_overcast_sky_(Unsplash).jpg |
+| `wind-sea.jpg` | Wind stripping spray from a breaking wave | Sea spray in the Santa Anas | Ruff tuff cream puff | CC0 1.0 | https://commons.wikimedia.org/wiki/File:Sea_spray_in_the_Santa_Anas.jpg |
 
-Places: Rhossili Bay, Gower, Wales (Atlantic / Bristol Channel); Alabama Gulf coast; a Mediterranean beach in Israel; Carpinteria, California (Pacific); Norderney, Germany (North Sea); Jazan, Saudi Arabia (Red Sea).
+The first six photographs show, in order, Rhossili Bay in Gower, Wales (Atlantic / Bristol Channel), the Alabama Gulf coast, a Mediterranean beach in Israel, Carpinteria in California (Pacific), Norderney in Germany (North Sea) and Jazan in Saudi Arabia (Red Sea).
+
+## Image preparation
+
+All JPEGs have a 1280 px long side and have had their metadata removed.
+
+- From `postcard-golden-hour` through `sky-golden-hour`, the six photographs were re-encoded at JPEG quality 82.
+- From `swash-eye` through `waterline-rocks`, FFmpeg encoded the five photographs as JPEGs with `-q:v 2`, without cropping or retouching. The inputs were 1280 px Commons previews except for `sand-caustics`, which was scaled from the original PNG with Lanczos resampling.
+- From `swell-light` through `wind-sea`, the four photographs are 1280 px Commons JPEG previews without cropping, pixel edits or further compression.
+
+Both panels of the [full-size comparison](../docs/swash-comparison.png) reproduce [Wave Receding on the Sand](https://commons.wikimedia.org/wiki/File:Wave_Receding_on_the_Sand.jpg) by Alabama Extension (ACES, Justin Miller), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The left panel shows `swash-foam.jpg` and the right shows its PNG conversion.
 
 ## What each one shows
 
@@ -23,6 +44,15 @@ The hex values are region averages measured from the re-encoded files.
 - **dry-sand-ripples**: Close, low-angle view of dry wind ripples in warm, raking low sun. The ripple crests are wavy and roughly parallel and sometimes fork. They lie about 8 to 12 cm apart, run away from the camera, and are only a few mm high. The lit windward slopes are a warm ochre (#755d44 near the camera, #ac8c64 in the brighter distance). The lee slopes show soft brown-grey shadow bands (#63503c) that are narrow and sharp-edged on one side. Individual sand grains are visible as fine speckle in the foreground and fade into a smooth tone within a few metres.
 - **open-sea-glitter**: The camera is at beach level and faces the sun, which sits about 5° above a sharp, flat sea horizon. The sun is white (#fcf9ec) in a gap of dark grey-brown clouds with glowing gold edges, and the sky between them is orange (#ca7d37). The glitter path is a vertical column of short horizontal gold-white streaks (#784e28 on average, with clipped highlights). It is narrow at the horizon and breaks into separate wave-facet sparkles nearer the camera. The sea outside the path is dark brown-charcoal (#37302e), and wind waves 0.3 to 1 m high are visible. One broken wave makes a low white foam line across the frame. The foreground is wet sand under a thin film of water (#211410 in shade). It shows a second, wider, smeared reflection of the sun and sky.
 - **sky-golden-hour**: A clear sky over a calm sea with the sun just above a haze band at the horizon. The sun disc is small and white-yellow with a tight orange halo, not a large blown area. The colour shifts smoothly from orange-peach near the sun (#fcd196) through a neutral, greyish-beige mid sky (#c8c0b9) to a soft cyan-blue zenith (#7598aa). The gradient is radial around the sun and also vertical. At the same height, the horizon about 60° away from the sun is a dim grey (#4d504c), because the haze layer absorbs light. The sea is dark slate (#303533) with a narrow, broken orange glitter column (#886155) under the sun. The source is a 2006 phone photo, so expect visible noise and slight JPEG blocking in the sky. The renderer should match its tone, not its noise.
+- **swash-eye**. At Dana Point, California, the scalloped edge of the wash crosses the lower centre between the sun path on the left and dark, glossy sand on the right. The view along the shore suggests standing eye height.
+- **sand-caustics**. Bright lines form a net on the submerged sand in the upper left and centre. They fade as the water thins towards the lower right.
+- **intertidal-detail**. In the Bay of Fundy, Nova Scotia, pale barnacle plates stand out from the rock at lower left. Glossy green seaweed covers the rock above them. A white feather lies on the right.
+- **shells-pebbles**. On Paignton Beach in Devon, England, a pink and white ridged shell sits among smooth dark pebbles. Small chips fill the gaps.
+- **waterline-rocks**. At Golden Bay, cool highlights catch the wet surface of the central rock above its dark base. The wash splits around it over warmer sand. The exposure blurs the moving water.
+- **swell-light**. At Playa del Veril in Tenerife, Spain, the setting sun shines through the green face of the swell at upper left. Its pale gold crest is dimmer than the breakers on the foreground rocks.
+- **cloud-shadows**. Seen from above, dark blue patches break up the silver-blue water below centre. They lie below and to the left of the scattered white clouds casting them.
+- **overcast**. At Newport Beach, California, a single green wave curls against a smooth grey sky. White water fills the left side and the foreground ripples are out of focus.
+- **wind-sea**. At Imperial Beach, California, offshore Santa Ana winds blow a long white plume to the right from a diagonal breaker. The water is dark and rough in front of the wave and bright and choppy behind it.
 
 ## Motion seen across photo sequences
 

@@ -1,0 +1,260 @@
+{
+  "postcard-golden-hour": {
+    "reference": "postcard-golden-hour.jpg", "width": 1280, "height": 960,
+    "owner": "Shoreline", "subject": "Distant surf below the headland",
+    "regions": {
+      "upper sky": [980, 18, 200, 100],
+      "horizon glow": [410, 478, 160, 42],
+      "sea": [80, 580, 135, 50],
+      "beach": [490, 604, 90, 40],
+      "surf lines": [95, 626, 156, 111]
+    },
+    "targets": [
+      {"name": "upper sky colour", "metric": "rgb", "region": "upper sky", "target": [115.37, 135.823, 166.776], "tolerance": 15},
+      {"name": "horizon glow colour", "metric": "rgb", "region": "horizon glow", "target": [253.969, 220.154, 174.539], "tolerance": 14},
+      {"name": "sea colour", "metric": "rgb", "region": "sea", "target": [133.769, 129.538, 125.266], "tolerance": 12},
+      {"name": "beach colour", "metric": "rgb", "region": "beach", "target": [106.346, 87.149, 81.229], "tolerance": 12},
+      {"name": "sea / beach", "metric": "ratio", "region": "sea", "over": "beach", "target": 2.133, "tolerance": 0.43},
+      {"name": "Surf line thickness", "metric": "width", "region": "surf lines", "axis": "y", "tone": "bright", "threshold": 0.32, "minRun": 1, "target": 2, "tolerance": 0.5},
+      {"name": "Surf line spacing", "metric": "spacing", "region": "surf lines", "axis": "y", "tone": "bright", "threshold": 0.32, "minRun": 1, "target": 6, "tolerance": 1.5}
+    ]
+  },
+  "swash-eye": {
+    "reference": "swash-eye.jpg", "width": 1280, "height": 854,
+    "owner": "Swash", "subject": "Scalloped front against reflective sand at eye height",
+    "regions": {
+      "wash": [484, 648, 110, 78],
+      "sand mirror": [760, 595, 130, 55],
+      "dark sand": [915, 746, 180, 83],
+      "shadow under lip": [482, 725, 120, 100]
+    },
+    "targets": [
+      {"name": "wash colour", "metric": "rgb", "region": "wash", "target": [80.867, 70.76, 67.994], "tolerance": 20},
+      {"name": "sand mirror colour", "metric": "rgb", "region": "sand mirror", "target": [109.507, 94.694, 77.947], "tolerance": 16},
+      {"name": "dark sand colour", "metric": "rgb", "region": "dark sand", "target": [19.533, 14.463, 10.576], "tolerance": 8},
+      {"name": "sand mirror / dark sand", "metric": "ratio", "region": "sand mirror", "over": "dark sand", "target": 23.949, "tolerance": 4.79},
+      {"name": "Swash edge shadow depth", "metric": "width", "region": "shadow under lip", "axis": "y", "tone": "dark", "threshold": 0.016, "minRun": 4, "target": 5, "tolerance": 1.5}
+    ]
+  },
+  "swash-foam": {
+    "reference": "swash-foam.jpg", "width": 1280, "height": 853,
+    "owner": "Foam", "subject": "Open foam lace and continuous leading rim",
+    "regions": {
+      "foam": [496, 488, 104, 70],
+      "water": [65, 100, 170, 90],
+      "sand": [885, 622, 210, 120],
+      "lace": [25, 374, 451, 230],
+      "rim": [624, 568, 62, 87]
+    },
+    "targets": [
+      {"name": "foam colour", "metric": "rgb", "region": "foam", "target": [202.838, 206.493, 221.356], "tolerance": 14},
+      {"name": "water colour", "metric": "rgb", "region": "water", "target": [85.051, 83.253, 75.044], "tolerance": 14},
+      {"name": "sand colour", "metric": "rgb", "region": "sand", "target": [147.808, 132.777, 123.396], "tolerance": 12},
+      {"name": "foam / water", "metric": "ratio", "region": "foam", "over": "water", "target": 7.196, "tolerance": 1.44},
+      {"name": "foam / sand", "metric": "ratio", "region": "foam", "over": "sand", "target": 2.581, "tolerance": 0.52},
+      {"name": "Foam cell gap", "metric": "width", "region": "lace", "axis": "x", "tone": "dark", "threshold": 0.36, "minRun": 5, "target": 12, "tolerance": 3},
+      {"name": "Foam cell spacing", "metric": "spacing", "region": "lace", "axis": "x", "tone": "dark", "threshold": 0.36, "minRun": 5, "target": 36.5, "tolerance": 9},
+      {"name": "Swash rim thickness", "metric": "width", "region": "rim", "axis": "y", "tone": "bright", "threshold": 0.43, "minRun": 10, "target": 18, "tolerance": 4.5}
+    ]
+  },
+  "sand-caustics": {
+    "reference": "sand-caustics.jpg", "width": 1280, "height": 960,
+    "owner": "Shallows", "subject": "Caustic net across submerged sand",
+    "regions": {
+      "light knot": [216, 314, 9, 9],
+      "cell interior": [254, 276, 50, 30],
+      "net": [34, 163, 500, 190]
+    },
+    "targets": [
+      {"name": "light knot colour", "metric": "rgb", "region": "light knot", "target": [221.506, 211.037, 181.889], "tolerance": 23},
+      {"name": "cell interior colour", "metric": "rgb", "region": "cell interior", "target": [158.991, 144.333, 119.567], "tolerance": 15},
+      {"name": "light knot / cell interior", "metric": "ratio", "region": "light knot", "over": "cell interior", "target": 2.348, "tolerance": 0.47},
+      {"name": "Caustic cell interior width", "metric": "width", "region": "net", "axis": "x", "tone": "dark", "threshold": 0.54, "minRun": 15, "target": 87, "tolerance": 22},
+      {"name": "Caustic ridge spacing", "metric": "spacing", "region": "net", "axis": "x", "tone": "bright", "threshold": 0.54, "minRun": 2, "target": 84, "tolerance": 21}
+    ]
+  },
+  "wet-sand-sheen": {
+    "reference": "wet-sand-sheen.jpg", "width": 1280, "height": 1280,
+    "owner": "Wet sand", "subject": "Cloud reflected in the receding film",
+    "regions": {
+      "cloud reflection": [886, 688, 77, 68],
+      "sky reflection": [103, 565, 154, 86],
+      "matte sand": [125, 1040, 220, 102],
+      "reflected cloud": [806, 683, 245, 39]
+    },
+    "targets": [
+      {"name": "cloud reflection colour", "metric": "rgb", "region": "cloud reflection", "target": [194.302, 171.746, 141.897], "tolerance": 17},
+      {"name": "sky reflection colour", "metric": "rgb", "region": "sky reflection", "target": [113.226, 121.809, 133.456], "tolerance": 14},
+      {"name": "matte sand colour", "metric": "rgb", "region": "matte sand", "target": [94.06, 79.879, 71.405], "tolerance": 14},
+      {"name": "cloud reflection / sky reflection", "metric": "ratio", "region": "cloud reflection", "over": "sky reflection", "target": 2.273, "tolerance": 0.45},
+      {"name": "sky reflection / matte sand", "metric": "ratio", "region": "sky reflection", "over": "matte sand", "target": 2.233, "tolerance": 0.45},
+      {"name": "Cloud reflection band width", "metric": "width", "region": "reflected cloud", "axis": "x", "tone": "bright", "threshold": 0.314, "minRun": 45, "target": 73, "tolerance": 18.5}
+    ]
+  },
+  "dry-sand-ripples": {
+    "reference": "dry-sand-ripples.jpg", "width": 1280, "height": 775,
+    "owner": "Dry sand", "subject": "Low sun across wind ripples",
+    "regions": {
+      "lit slope": [640, 200, 45, 50],
+      "lee slope": [700, 202, 11, 40],
+      "ripple train": [412, 149, 598, 92]
+    },
+    "targets": [
+      {"name": "lit slope colour", "metric": "rgb", "region": "lit slope", "target": [160.153, 126.328, 86.53], "tolerance": 14},
+      {"name": "lee slope colour", "metric": "rgb", "region": "lee slope", "target": [110.655, 90.53, 72.441], "tolerance": 15},
+      {"name": "lit slope / lee slope", "metric": "ratio", "region": "lit slope", "over": "lee slope", "target": 2.045, "tolerance": 0.41},
+      {"name": "Ripple shadow width", "metric": "width", "region": "ripple train", "axis": "x", "tone": "dark", "threshold": 0.172, "minRun": 10, "target": 21, "tolerance": 5.5},
+      {"name": "Ripple spacing", "metric": "spacing", "region": "ripple train", "axis": "x", "tone": "dark", "threshold": 0.172, "minRun": 10, "target": 82.5, "tolerance": 20.5}
+    ]
+  },
+  "waterline-rocks": {
+    "reference": "waterline-rocks.jpg", "width": 1280, "height": 720,
+    "owner": "Rocks", "subject": "Wet boulder splitting the wash in low sun",
+    "regions": {
+      "wet crown": [443, 495, 114, 38],
+      "rock base": [416, 567, 135, 39],
+      "wash": [638, 472, 92, 58],
+      "boulder": [285, 594, 387, 28]
+    },
+    "targets": [
+      {"name": "wet crown colour", "metric": "rgb", "region": "wet crown", "target": [50.872, 60.794, 76.929], "tolerance": 14},
+      {"name": "rock base colour", "metric": "rgb", "region": "rock base", "target": [15.406, 30.677, 46.037], "tolerance": 10},
+      {"name": "wash colour", "metric": "rgb", "region": "wash", "target": [190.077, 167.807, 147.849], "tolerance": 18},
+      {"name": "wet crown / rock base", "metric": "ratio", "region": "wet crown", "over": "rock base", "target": 4.184, "tolerance": 0.84},
+      {"name": "wash / rock base", "metric": "ratio", "region": "wash", "over": "rock base", "target": 18.07, "tolerance": 3.61},
+      {"name": "Dark boulder base width", "metric": "width", "region": "boulder", "axis": "x", "tone": "dark", "threshold": 0.235, "minRun": 143, "target": 243, "tolerance": 61}
+    ]
+  },
+  "intertidal-detail": {
+    "reference": "intertidal-detail.jpg", "width": 1280, "height": 845,
+    "owner": "Intertidal life", "subject": "Barnacle plates beside glossy seaweed",
+    "regions": {
+      "barnacles": [104, 519, 152, 177],
+      "weed": [473, 133, 151, 115],
+      "plates": [36, 510, 383, 275]
+    },
+    "targets": [
+      {"name": "barnacles colour", "metric": "rgb", "region": "barnacles", "target": [150.792, 144.291, 122.845], "tolerance": 18},
+      {"name": "weed colour", "metric": "rgb", "region": "weed", "target": [71.79, 82.771, 49.761], "tolerance": 13},
+      {"name": "barnacles / weed", "metric": "ratio", "region": "barnacles", "over": "weed", "target": 3.265, "tolerance": 0.65},
+      {"name": "Bright plate bands", "metric": "width", "region": "plates", "axis": "x", "tone": "bright", "threshold": 0.42, "minRun": 5, "target": 8, "tolerance": 2},
+      {"name": "Plate band spacing", "metric": "spacing", "region": "plates", "axis": "x", "tone": "bright", "threshold": 0.42, "minRun": 5, "target": 29.5, "tolerance": 7.5}
+    ]
+  },
+  "shells-pebbles": {
+    "reference": "shells-pebbles.jpg", "width": 1280, "height": 853,
+    "owner": "Shells and pebbles", "subject": "Fluted shell resting on dark pebbles",
+    "regions": {
+      "shell": [566, 356, 87, 90],
+      "pebble": [451, 448, 63, 122],
+      "ribs": [599, 310, 42, 190]
+    },
+    "targets": [
+      {"name": "shell colour", "metric": "rgb", "region": "shell", "target": [220.269, 187.029, 158.628], "tolerance": 17},
+      {"name": "pebble colour", "metric": "rgb", "region": "pebble", "target": [90.344, 74.071, 74.924], "tolerance": 13},
+      {"name": "shell / pebble", "metric": "ratio", "region": "shell", "over": "pebble", "target": 5.904, "tolerance": 1.18},
+      {"name": "Shell rib spacing", "metric": "spacing", "region": "ribs", "axis": "y", "tone": "bright", "threshold": 0.645, "minRun": 5, "target": 34, "tolerance": 8.5}
+    ]
+  },
+  "swell-light": {
+    "reference": "swell-light.jpg", "width": 1280, "height": 720,
+    "owner": "Swell", "subject": "Light through the offshore green face",
+    "regions": {
+      "lit face": [262, 188, 59, 25],
+      "crest": [229, 153, 86, 14],
+      "open sea": [433, 137, 118, 46],
+      "wave": [246, 154, 85, 99]
+    },
+    "targets": [
+      {"name": "lit face colour", "metric": "rgb", "region": "lit face", "target": [69.407, 80.441, 62.097], "tolerance": 12},
+      {"name": "crest colour", "metric": "rgb", "region": "crest", "target": [196.022, 170.392, 151.073], "tolerance": 18},
+      {"name": "open sea colour", "metric": "rgb", "region": "open sea", "target": [81.779, 83.058, 93.027], "tolerance": 11},
+      {"name": "crest / lit face", "metric": "ratio", "region": "crest", "over": "lit face", "target": 5.698, "tolerance": 1.14},
+      {"name": "lit face / open sea", "metric": "ratio", "region": "lit face", "over": "open sea", "target": 0.841, "tolerance": 0.17},
+      {"name": "Wave face height below crest", "metric": "width", "region": "wave", "axis": "y", "tone": "dark", "threshold": 0.098, "minRun": 12, "target": 36, "tolerance": 9}
+    ]
+  },
+  "open-sea-glitter": {
+    "reference": "open-sea-glitter.jpg", "width": 1280, "height": 853,
+    "owner": "Sea surface", "subject": "Glitter path on open water under the sun",
+    "regions": {
+      "glitter": [610, 288, 73, 100],
+      "open sea": [294, 300, 156, 80],
+      "glints": [528, 285, 254, 111]
+    },
+    "targets": [
+      {"name": "glitter colour", "metric": "rgb", "region": "glitter", "target": [126.321, 83.682, 44.117], "tolerance": 20},
+      {"name": "open sea colour", "metric": "rgb", "region": "open sea", "target": [49.294, 40.406, 38.097], "tolerance": 10},
+      {"name": "glitter / open sea", "metric": "ratio", "region": "glitter", "over": "open sea", "target": 6.367, "tolerance": 1.27},
+      {"name": "Glint length", "metric": "width", "region": "glints", "axis": "x", "tone": "bright", "threshold": 0.33, "minRun": 3, "target": 4, "tolerance": 1},
+      {"name": "Glint row spacing", "metric": "spacing", "region": "glints", "axis": "y", "tone": "bright", "threshold": 0.24, "minRun": 1, "target": 10, "tolerance": 2.5}
+    ]
+  },
+  "sky-golden-hour": {
+    "reference": "sky-golden-hour.jpg", "width": 1280, "height": 960,
+    "owner": "Sky", "subject": "Low sun against a warm to cool gradient",
+    "regions": {
+      "upper sky": [420, 15, 436, 94],
+      "horizon": [404, 462, 132, 38],
+      "sun glow": [599, 423, 92, 66],
+      "glow": [310, 431, 620, 35]
+    },
+    "targets": [
+      {"name": "upper sky colour", "metric": "rgb", "region": "upper sky", "target": [127.164, 158.484, 172.541], "tolerance": 14},
+      {"name": "horizon colour", "metric": "rgb", "region": "horizon", "target": [186.963, 124.416, 103.709], "tolerance": 15},
+      {"name": "sun glow colour", "metric": "rgb", "region": "sun glow", "target": [253.058, 238.116, 172.694], "tolerance": 14},
+      {"name": "sun glow / upper sky", "metric": "ratio", "region": "sun glow", "over": "upper sky", "target": 2.651, "tolerance": 0.53},
+      {"name": "Solar glow width", "metric": "width", "region": "glow", "axis": "x", "tone": "bright", "threshold": 0.63, "minRun": 25, "target": 163, "tolerance": 41}
+    ]
+  },
+  "cloud-shadows": {
+    "reference": "cloud-shadows.jpg", "width": 1280, "height": 853,
+    "owner": "Clouds", "subject": "Broken cloud casting shadows on the sea",
+    "regions": {
+      "cloud": [715, 551, 112, 30],
+      "shadow": [886, 756, 62, 16],
+      "sunlit sea": [760, 716, 81, 32],
+      "shadow patch": [797, 758, 230, 20]
+    },
+    "targets": [
+      {"name": "cloud colour", "metric": "rgb", "region": "cloud", "target": [193.09, 197.639, 201.685], "tolerance": 16},
+      {"name": "shadow colour", "metric": "rgb", "region": "shadow", "target": [22.859, 72.924, 114.999], "tolerance": 15},
+      {"name": "sunlit sea colour", "metric": "rgb", "region": "sunlit sea", "target": [116.678, 132.812, 152.242], "tolerance": 18},
+      {"name": "sunlit sea / shadow", "metric": "ratio", "region": "sunlit sea", "over": "shadow", "target": 3.823, "tolerance": 0.76},
+      {"name": "Cloud shadow width", "metric": "width", "region": "shadow patch", "axis": "x", "tone": "dark", "threshold": 0.17, "minRun": 28, "target": 115, "tolerance": 29}
+    ]
+  },
+  "overcast": {
+    "reference": "overcast.jpg", "width": 1280, "height": 853,
+    "owner": "Sky lighting", "subject": "Soft grey light above a curling wave",
+    "regions": {
+      "sky": [445, 139, 383, 171],
+      "face": [653, 417, 78, 41],
+      "foreground": [411, 503, 269, 40],
+      "wave": [670, 365, 73, 131]
+    },
+    "targets": [
+      {"name": "sky colour", "metric": "rgb", "region": "sky", "target": [204.774, 208.557, 225.768], "tolerance": 12},
+      {"name": "face colour", "metric": "rgb", "region": "face", "target": [17.924, 49.783, 39.942], "tolerance": 13},
+      {"name": "foreground colour", "metric": "rgb", "region": "foreground", "target": [169.951, 178.825, 192.536], "tolerance": 13},
+      {"name": "sky / face", "metric": "ratio", "region": "sky", "over": "face", "target": 23.454, "tolerance": 4.69},
+      {"name": "sky / foreground", "metric": "ratio", "region": "sky", "over": "foreground", "target": 1.431, "tolerance": 0.29},
+      {"name": "Wave face height", "metric": "width", "region": "wave", "axis": "y", "tone": "dark", "threshold": 0.23, "minRun": 12, "target": 72, "tolerance": 18}
+    ]
+  },
+  "wind-sea": {
+    "reference": "wind-sea.jpg", "width": 1280, "height": 960,
+    "owner": "Breaking waves", "subject": "Wind lifting spray from the crest",
+    "regions": {
+      "spray": [578, 462, 95, 32],
+      "rough sea": [475, 762, 180, 104],
+      "plume": [539, 414, 190, 211]
+    },
+    "targets": [
+      {"name": "spray colour", "metric": "rgb", "region": "spray", "target": [228.863, 227.52, 226.788], "tolerance": 17},
+      {"name": "rough sea colour", "metric": "rgb", "region": "rough sea", "target": [76.561, 79.4, 85.219], "tolerance": 14},
+      {"name": "spray / rough sea", "metric": "ratio", "region": "spray", "over": "rough sea", "target": 8.584, "tolerance": 1.72},
+      {"name": "Spray plume thickness", "metric": "width", "region": "plume", "axis": "y", "tone": "bright", "threshold": 0.55, "minRun": 14, "target": 57, "tolerance": 14.5}
+    ]
+  }
+}
