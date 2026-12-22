@@ -8,6 +8,8 @@ export function createQuality({ software, refreshMs }) {
   const highest = TIERS.length - 1;
   const windowFrames = Math.round(500 / refreshMs);
   const cadenceSlack = 0.08;
+  const promotionWindows = 4;
+  const sustainedWindows = 20;
   const retryBelow = TIERS.map(() => Infinity);
   const previousRun = TIERS.map(() => 0);
   let mode = 'auto';
@@ -21,6 +23,12 @@ export function createQuality({ software, refreshMs }) {
   let totalCost = 0;
 
   function setTier(next) {
+    // A periodic overload can recur one promotion delay earlier in the next run.
+    const recurring = next < tier && Math.abs(runWindows - previousRun[tier]) <= promotionWindows;
+    if (successfulWindows === sustainedWindows && !recurring) {
+      retryBelow.fill(Infinity, 0, tier + 1);
+    }
+    if (next < tier) previousRun[tier] = runWindows;
     tier = next;
     frames = elapsed = 0;
     stallDebtMs = runWindows = 0;
@@ -40,11 +48,12 @@ export function createQuality({ software, refreshMs }) {
     if (software || mode !== 'auto') return;
 
     // A hitch is isolated again once the cadence allowance covers the lost refreshes.
-    stallDebtMs = Math.max(0, stallDebtMs - cadenceSlack * refreshMs);
-    if (intervalMs > 2 * refreshMs) {
+    if (intervalMs > (1 + cadenceSlack) * refreshMs) {
       const isolated = stallDebtMs === 0;
-      stallDebtMs = Math.max(stallDebtMs, intervalMs - refreshMs);
-      if (isolated) intervalMs = 2 * refreshMs;
+      stallDebtMs += intervalMs - refreshMs;
+      if (isolated) intervalMs = Math.min(intervalMs, 2 * refreshMs);
+    } else {
+      stallDebtMs = Math.max(0, stallDebtMs - cadenceSlack * refreshMs);
     }
     elapsed += intervalMs;
     totalCost += costMs;
@@ -53,21 +62,19 @@ export function createQuality({ software, refreshMs }) {
     frames = elapsed = 0;
     runWindows++;
 
+    // Remember ten steady seconds even if the overload builds over several windows.
+    if (successfulWindows < sustainedWindows) {
+      successfulWindows = cadence <= 1.04 ? successfulWindows + 1 : 0;
+    }
     if (cadence > 1.04) {
-      successfulWindows = steadyWindows = totalCost = 0;
+      steadyWindows = totalCost = 0;
       if (cadence > 1 + cadenceSlack && tier > 0) {
-        previousRun[tier] = runWindows;
         setTier(tier - 1);
       }
       return;
     }
 
-    // Observe at least ten seconds and twice the last run to outlast periodic overloads.
-    if (retryBelow[tier] !== Infinity && ++successfulWindows >= Math.max(20, 2 * previousRun[tier])) {
-      retryBelow.fill(Infinity, 0, tier + 1);
-    }
-
-    if (++steadyWindows < 4) return;
+    if (++steadyWindows < promotionWindows) return;
     const cost = totalCost / (steadyWindows * windowFrames);
     steadyWindows = totalCost = 0;
 

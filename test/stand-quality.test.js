@@ -76,6 +76,21 @@ test('spaced stalls still cost refreshes across clean windows', () => {
   assert.equal(quality.tier, 2);
 });
 
+test('mixed refresh losses on High settle on Medium', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  const changes = [];
+  for (let frame = 1; frame <= 3600; frame++) {
+    const tier = quality.tier;
+    const phase = frame % 30;
+    const interval = phase === 29 ? 50 : phase === 0 ? 2 * at60 : at60;
+    if (tier === 2) quality.sample(interval, 14);
+    else quality.sample(at60, 10);
+    if (quality.tier !== tier) changes.push(frame);
+  }
+  assert.deepEqual(changes, [60, 180, 240]);
+  assert.equal(quality.tier, 1);
+});
+
 test('widely separated hitches regain grace after enough on-time frames', () => {
   const quality = createQuality({ refreshMs: at60 });
   for (let i = 0; i < 3; i++) {
@@ -93,6 +108,21 @@ test('a sustained promotion can be repeated at the same cost after a temporary o
   assert.equal(quality.tier, 2);
   drive(quality, 3600, at60, 14);
   drive(quality, 30, 2 * at60, 21);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+});
+
+test('a longer earlier run does not penalize a minute of steady High', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 10800, at60, 14);
+  drive(quality, 30, 2 * at60, 21);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+  drive(quality, 3600, at60, 14);
+  drive(quality, 2, 250, 14);
+  drive(quality, 28, at60, 14);
   assert.equal(quality.tier, 1);
   drive(quality, 120, at60, 10);
   assert.equal(quality.tier, 2);
