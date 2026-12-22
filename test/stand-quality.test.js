@@ -42,6 +42,65 @@ test('isolated stalls and intervals near the boundary do not change the tier', (
   assert.equal(quality.tier, 2);
 });
 
+test('repeated long stalls count lost refreshes within a window', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  for (let i = 0; i < 2; i++) {
+    drive(quality, 14, at60, 14);
+    quality.sample(250, 14);
+  }
+  assert.equal(quality.tier, 1);
+});
+
+test('a window boundary does not hide a second long stall', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 29, at60, 14);
+  quality.sample(250, 14);
+  assert.equal(quality.tier, 2);
+  quality.sample(250, 14);
+  drive(quality, 29, at60, 14);
+  assert.equal(quality.tier, 1);
+});
+
+test('a sustained promotion can be repeated at the same cost after a temporary overload', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 30, 2 * at60, 21);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+  drive(quality, 3600, at60, 14);
+  drive(quality, 30, 2 * at60, 21);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+});
+
+test('sustained High lets Low climb through Medium again at the original costs', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 60, 2 * at60, 21);
+  assert.equal(quality.tier, 0);
+  drive(quality, 120, at60, 7);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+  drive(quality, 3600, at60, 14);
+  drive(quality, 60, 2 * at60, 21);
+  assert.equal(quality.tier, 0);
+  drive(quality, 120, at60, 7);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+});
+
+test('sustained Medium retains the penalty for a failed promotion to High', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  drive(quality, 60, 2 * at60, 21);
+  drive(quality, 120, at60, 7);
+  drive(quality, 120, at60, 10);
+  assert.equal(quality.tier, 2);
+  drive(quality, 30, 2 * at60, 21);
+  drive(quality, 1200, at60, 10);
+  assert.equal(quality.tier, 1);
+});
+
 test('a failed promotion settles until the lower tier gets cheaper', () => {
   const quality = createQuality({ refreshMs: at60 });
   drive(quality, 30, 2 * at60, 21);
