@@ -83,6 +83,25 @@ fn strandMaterial(q: vec3f, light: vec3f, eye: vec3f, id: vec4f, width: f32) -> 
          + vec3f(0.23 * shine);
 }
 
+fn strandDistanceSquared(q: vec3f, id: vec4f, width: f32) -> f32 {
+  let uv = clamp(q.xy, vec2f(-1.0), vec2f(1.0));
+  var shape = 0.27 * uv.x * uv.x * uv.y * uv.y + 0.083 * uv.x * uv.y;
+  if (id.w < 0.16) {
+    let lip = cos(shellFan(uv, id).x) * (1.0 - smoothstep(0.04, 0.18, width));
+    shape = 0.32 * uv.x * uv.y * uv.y + 0.074 * lip;
+    if (shellFragment(id)) {
+      let fracture = max(uv.x + (id.y - 0.4) * uv.y, -uv.y - id.x * uv.x) - 0.27 - 0.44 * id.z;
+      shape -= 4.2 * max(0.0, fracture + 0.15 * band(18.0 * uv, 18.0 * width).x);
+    }
+  } else {
+    let angularity = smoothstep(0.04, 0.18, abs(id.w - 0.62));
+    let cut = max(uv.x + id.z * uv.y, -uv.y + (id.x - 0.5) * uv.x) - 0.54 - 0.39 * id.y;
+    let corners = 0.47 * uv.x * uv.x * uv.y * uv.y + 0.12 * uv.x * uv.y;
+    shape += angularity * (corners - 2.8 * max(0.0, cut));
+  }
+  return dot(q, q) - shape;
+}
+
 fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> vec3f {
   let cellSize = select(0.084, 0.018, fine);
   let cell = floor(point.xz / cellSize);
@@ -107,7 +126,8 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let scale = fract(17.7 * id.x + 3.6 * id.z);
       let pebble = mix(0.011 + 0.035 * scale, 0.027 + 0.022 * scale, shingle);
       let radius = select(pebble, 0.006 + 0.007 * scale, fine);
-      let weight = 1.0 - smoothstep(0.24, 0.71, px / radius);
+      let width = px / radius;
+      let weight = 1.0 - smoothstep(0.24, 0.71, width);
       let offset = (point.xz - center) / radius;
       if (weight == 0.0 || dot(offset, offset) > 25.0) { continue; }
 
@@ -122,9 +142,11 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let light = vec3f(spin * sun.xz, sun.y - sun.x * 0.039);
       let beam = light / size;
       let approach = max(0.0, -dot(local, beam) / dot(beam, beam));
-      let penumbra = 0.056 + 0.032 * approach + 0.6 * px / radius;
-      let shade = 1.0 - smoothstep(1.0 - penumbra, 1.0 + penumbra, length(local + approach * beam));
-      let contact = 1.0 - smoothstep(0.91, 1.34, length(local));
+      let penumbra = 0.056 + 0.032 * approach + 0.6 * width;
+      let caster = strandDistanceSquared(local + approach * beam, id, width);
+      let bed = strandDistanceSquared(local, id, width);
+      let shade = 1.0 - smoothstep(1.0 - penumbra, 1.0 + penumbra, sqrt(max(0.0, caster)));
+      let contact = 1.0 - smoothstep(0.91, 1.34, sqrt(max(0.0, bed)));
       visibility = min(visibility, 1.0 - weight * (select(0.41, 0.59, fine) * shade + 0.39 * contact));
       if (dot(offset, offset) > 8.0) { continue; }
 
@@ -134,33 +156,18 @@ fn strandLayer(point: vec3f, ray: vec3f, px: f32, base: vec3f, fine: bool) -> ve
       let k = dot(direction, direction);
       let t = -dot(local, direction) / k;
       let closest = local + direction * t;
-      let uv = clamp(closest.xy, vec2f(-1.0), vec2f(1.0));
-      var shape = 0.27 * uv.x * uv.x * uv.y * uv.y + 0.083 * uv.x * uv.y;
-      if (id.w < 0.16) {
-        let lip = cos(shellFan(uv, id).x) * (1.0 - smoothstep(0.04, 0.18, px / radius));
-        shape = 0.32 * uv.x * uv.y * uv.y + 0.074 * lip;
-        if (broken) {
-          let fracture = max(uv.x + (id.y - 0.4) * uv.y, -uv.y - id.x * uv.x) - 0.27 - 0.44 * id.z;
-          shape -= 4.2 * max(0.0, fracture + 0.15 * band(18.0 * uv, 18.0 * px / radius).x);
-        }
-      } else {
-        let angularity = smoothstep(0.04, 0.18, abs(id.w - 0.62));
-        let cut = max(uv.x + id.z * uv.y, -uv.y + (id.x - 0.5) * uv.x) - 0.54 - 0.39 * id.y;
-        let corners = 0.47 * uv.x * uv.x * uv.y * uv.y + 0.12 * uv.x * uv.y;
-        shape += angularity * (corners - 2.8 * max(0.0, cut));
-      }
-      let rim = 1.0 + shape - dot(closest, closest);
-      let edge = max(0.001, 1.6 * px / radius);
+      let rim = 1.0 - strandDistanceSquared(closest, id, width);
+      let edge = max(0.001, 1.6 * width);
       if (rim < -edge) { continue; }
       let hit = t + sqrt(max(0.0, rim) / k);
       let depth = hit * radius;
       if (depth <= nearest) { continue; }
       let q = local + direction * hit;
-      let sandLine = 0.16 * band(37.0 * point.xz / radius, 37.0 * px / radius).z;
+      let sandLine = 0.16 * band(37.0 * point.xz / radius, 37.0 * width).z;
       coverage = weight * smoothstep(-edge, edge, rim)
                  * smoothstep(sandLine, sandLine + 0.13, q.z - burial);
       let contactShade = 0.63 + 0.37 * smoothstep(0.0, 0.33, q.z - burial - sandLine);
-      object = strandMaterial(q, light, eye, id, px / radius) * contactShade;
+      object = strandMaterial(q, light, eye, id, width) * contactShade;
       nearest = depth;
     }
   }
