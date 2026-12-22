@@ -56,6 +56,22 @@ test('a failed promotion settles until the lower tier gets cheaper', () => {
   assert.equal(quality.tier, 2);
 });
 
+test('periodic misses after steady High windows settle on Medium until it gets cheaper', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  const changes = [];
+  for (let frame = 0; frame < 1620; frame++) {
+    const tier = quality.tier;
+    const phase = frame % 270;
+    const missed = tier === 2 && phase >= 145 && phase < 150;
+    quality.sample(missed ? 2 * at60 : at60, tier === 2 ? 14 : 9);
+    if (quality.tier !== tier) changes.push(frame + 1);
+  }
+  assert.deepEqual(changes, [150, 270, 420]);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 7);
+  assert.equal(quality.tier, 2);
+});
+
 test('a manual tier holds until automatic selection starts with fresh timing', () => {
   const quality = createQuality({ refreshMs: at60 });
   drive(quality, 29, 2 * at60, 22);

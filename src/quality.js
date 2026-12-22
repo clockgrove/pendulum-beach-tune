@@ -43,10 +43,9 @@ export function createQuality({ software, refreshMs }) {
     if (++steadyWindows < 4) return;
     const cost = totalCost / (steadyWindows * windowFrames);
     steadyWindows = totalCost = 0;
-    retryBelow[tier] = Infinity;
 
     if (tier < highest && cost < 0.9 * refreshMs && cost < retryBelow[tier + 1]) {
-      // If this tier fails before two steady seconds, require a cheaper run to retry it.
+      // Periodic misses can follow several steady windows, so keep the retry cost across them.
       retryBelow[tier + 1] = 0.85 * cost;
       tier++;
     }
