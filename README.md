@@ -29,11 +29,25 @@ with “Frozen” so reloads on the same device at the same viewport reproduce t
 the camera. Wait for `window.beachReady` to become true after the frozen frame finishes or the first
 live timing measurement is available.
 
+Use `wind` to set wind speed in m/s (clamped to 0–24, default 7). Try 1 for calm water, 7 for moderate
+wind or 16 for a rough sea. The waves travel in `direction` degrees from shoreward (+X) towards +Z
+along the beach. The default is −55°. Add `view=sea` to start offshore facing the low sun. The live view
+shows the quality and movement controls. Freezing the offshore view with `t` hides the controls for captures,
+as in [the moderate sea at four seconds](./?view=sea&t=4&seed=1&wind=7&direction=-55).
+You can drag or use the arrow keys to look around in either view.
+
 On a machine with the GPU capture service, save a full-size still with
 
 ```sh
 node scripts/gpu-capture.mjs --out shots --ready window.beachReady '/?t=4&seed=1@1920x1080'
 ```
+
+Run `node scripts/sea-proof.mjs "$TMPDIR/sea"` from the checkout with the GPU capture service
+to check the wind views, adjacent frames and sea shading cost. The [timing page](./scripts/sea-cost.html)
+uses the moderate sea at four seconds and each tier's resolution for a 1920×1080 display. After warmup,
+it reports median milliseconds per draw across seven interleaved batches of eight draws, including
+submission and waiting for the WebGPU queue to finish each batch. Subtract the control (sea shading
+bypassed) from the full draw to estimate the sea's contribution.
 
 For development, `npm ci` installs the test dependencies. Run `npm test` for unit tests and
 `npm run test:full` for the browser smoke test.

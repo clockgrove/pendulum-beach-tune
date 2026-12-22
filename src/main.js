@@ -1,5 +1,6 @@
 import { createRenderer } from './renderer.js';
 import { TIERS, createQuality } from './quality.js';
+import { seaPose } from './sea.js';
 
 const canvas = document.querySelector('canvas');
 const controls = document.querySelector('#controls');
@@ -9,7 +10,6 @@ const tier = document.querySelector('#tier');
 const mode = document.querySelector('#mode');
 const timing = document.querySelector('#timing');
 const crouch = document.querySelector('#crouch');
-const camera = { yaw: 0, pitch: -0.075, z: 0, heightMeters: 1.6 };
 const params = new URLSearchParams(location.search);
 
 function parameter(name, fallback) {
@@ -19,6 +19,13 @@ function parameter(name, fallback) {
 
 const frozenTime = parameter('t', null);
 const seed = parameter('seed', 1);
+const wind = Math.max(0, Math.min(24, parameter('wind', 7)));
+const direction = parameter('direction', -55) % 360;
+const seaView = params.get('view') === 'sea';
+const camera = {
+  ...(seaView ? seaPose : { yaw: 0, pitch: -0.075 }),
+  z: 0, heightMeters: 1.6,
+};
 const live = frozenTime === null;
 window.beachReady = false;
 
@@ -254,14 +261,14 @@ async function start() {
     const height = pixels(canvas.clientHeight);
     const current = generation;
     const submitted = performance.now();
-    draw({ width, height, time, seed, ...camera });
+    draw({ width, height, time, seed, wind, direction, seaView, ...camera });
     pending++;
     await device.queue.onSubmittedWorkDone();
     const cost = performance.now() - submitted;
     pending--;
     if (stopped || generation !== current) return;
 
-    controls.hidden = false;
+    controls.hidden = seaView && !live;
     status.hidden = true;
     if (!live) window.beachReady = true;
     else if (interval > 0) measure(interval, cost);
