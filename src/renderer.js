@@ -1,4 +1,8 @@
-const shader = /* wgsl */ `
+import { shoreWGSL } from './shore.js';
+import { rockWGSL } from './rock.js';
+import { sandWGSL } from './sand.js';
+
+export const beachWGSL = /* wgsl */ `
 struct View {
   size: vec2f,
   time: f32,
@@ -103,21 +107,30 @@ fn coast(ray: vec3f, pixel: f32, sky: vec3f) -> vec3f {
   return color;
 }
 
-fn beach(p: vec2f, px: f32, wet: f32, grain: vec4f) -> vec3f {
-  let dunes = roughness(p * vec2f(1.75, 0.78), 1.75 * px);
-  let phase = p.x * 49.0 + p.y * 5.4 + 17.0 * dunes.x + 5.6 * dunes.z;
-  let ridge = sin(phase) - 0.28 * sin(2.0 * phase);
-  let drift = sin(p.x * 38.0 - p.y * 7.4 + 12.0 * dunes.w);
-  let resolved = 1.0 - smoothstep(0.009, 0.053, px);
-  let slope = mix(ridge, drift, smoothstep(-0.15, 0.24, dunes.z))
-              * resolved * (0.48 + 1.35 * dunes.w);
-  let grit = band(p * 82.0, px * 82.0);
-  let particles = grit.x * 0.21 + grain.y * 0.23;
-  let loose = vec3f(0.68, 0.526, 0.384) + vec3f(0.109, 0.076, 0.048) * slope;
-  let packed = vec3f(0.351, 0.254, 0.203);
-  let flecks = smoothstep(0.245, 0.42, grit.z + 0.58 * grain.x);
-  return mix(loose, packed, wet) + vec3f(particles - 0.18 * flecks)
-         + vec3f(0.21, 0.17, 0.15) * (dunes.y + dunes.w);
+${shoreWGSL}
+${rockWGSL}
+${sandWGSL}
+
+// The bay and banks displace the grade by at most 0.039 * 1.64 metres.
+// Intersect that narrow slab, stopping at still water on the seaward side.
+fn groundDepth(origin: vec3f, ray: vec3f, detail: f32) -> f32 {
+  let sea = origin.y / max(-ray.y, 0.0001);
+  let fall = 0.039 * ray.x - ray.y;
+  let height = origin.y - 0.039 * origin.x;
+  let relief = 0.064 * detail;
+  if (fall * sea <= height - relief) { return sea; }
+  var near = (height - relief) / fall;
+  var far = min(sea, (height + relief) / fall);
+  var depth = min(sea, height / fall);
+  for (var i = 0; i < 12; i++) {
+    let point = origin + depth * ray;
+    let gap = point.y - mix(0.039 * point.x, bedHeight(point.xz), detail);
+    if (abs(gap) < 0.000001 || (depth == sea && gap > 0.0)) { break; }
+    if (gap > 0.0) { near = depth; } else { far = depth; }
+    // On grazing rays the local slope can reverse. Bisect there.
+    depth = select((near + far) * 0.5, clamp(depth + gap / fall, near, far), fall > 0.075);
+  }
+  return depth;
 }
 
 // Beyond the breakers a pixel spans many facets. Resolve their light in angular bands.
@@ -135,19 +148,26 @@ fn offshore(ray: vec3f, pixel: f32, t: f32) -> vec3f {
   return sea + vec3f(chop) + gold * column * (0.15 + 2.0 * glint * glint);
 }
 
-fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
+fn mist(color: vec3f, ray: vec3f, depth: f32, wet: f32) -> vec3f {
+  let haze = 1.0 - exp(-0.0035 * depth);
+  let air = mix(vec3f(0.47, 0.454, 0.492), vec3f(0.974, 0.705, 0.501),
+                exp(-3.9 * distance(ray, sun)));
+  return mix(color, air, haze * mix(0.87, 0.34, wet));
+}
+
+fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
+           pixel: f32, width: f32, shoreDetail: f32) -> vec3f {
   let t = view.time;
-  let world = ground + vec2f(0.0, view.z);
+  let world = point.xz;
   let p = world + vec2f(0.0, view.seed * 9.87);
   let px = max(footprint.x, footprint.y);
-  let shoreDetail = 1.0 - smoothstep(0.27, 1.28, footprint.y);
   let coastWidth = footprint.x + 0.18 * min(footprint.y, 1.28);
   let sand = roughness(p * vec2f(3.2, 0.92), coastWidth * 4.0);
-  let grain = band(p * 194.0, px * 194.0);
-  let bay = 0.62 * sin(0.23 * world.y - 0.46) + 0.47 * sin(0.064 * world.y);
-  let across = world.x - shoreDetail * bay - 0.47 * sand.y;
+  let grain = band(p * 194.0, width * 194.0);
+  let across = mix(world.x, shoreAcross(world), shoreDetail) - 0.47 * sand.y;
   let wet = 1.0 - smoothstep(0.57, 1.76, across + 0.6 * sand.z + 0.038 * grain.x);
-  var color = beach(p, px, wet, grain);
+  let base = sandColor(p, width, wet, grain);
+  var color = scatterColor(point, ray, width, base);
   if (wet > 0.0) {
     let phase = 0.92 * t - 0.28 * world.y + 0.5 * sand.w;
     let tide = 0.41 * sin(phase) + 0.11 * sin(phase * 2.0 + 0.78);
@@ -211,10 +231,7 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
               + gold * (0.11 * path + 0.12 * rolling.z);
     color = mix(color, white, clamp(foam * detail, 0.0, 1.0));
   }
-  let mist = 1.0 - exp(-0.0035 * length(ground));
-  let air = mix(vec3f(0.47, 0.454, 0.492), vec3f(0.974, 0.705, 0.501),
-                exp(-3.9 * distance(ray, sun)));
-  return mix(color, air, mist * mix(0.87, 0.34, wet));
+  return mist(color * rockLight(point, width), ray, depth, wet);
 }
 
 @fragment fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -225,9 +242,19 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
   let heading = vec2f(sin(view.yaw), cos(view.yaw));
   let horizontal = forward * heading + uv.x * vec2f(heading.y, -heading.x);
   let ray = normalize(vec3f(horizontal.x, up, horizontal.y));
+  let origin = vec3f(0.0, view.eye + bedHeight(vec2f(0.0, view.z)), view.z);
   let depression = max(ray.x * 0.039, 0.0) - ray.y;
-  let ground = view.eye * ray.xz / max(depression, 0.0001);
-  let footprint = fwidth(ground);
+  let footprint = fwidth(origin.y * ray.xz / max(depression, 0.0001));
+  let detail = 1.0 - smoothstep(0.27, 1.28, max(footprint.x, footprint.y));
+  let depth = groundDepth(origin, ray, detail);
+  // A pixel stretches along the bed at grazing angles. Keep its narrower
+  // cross-ray width for resolving grains, small stones and steep faces.
+  let angle = pixel * inverseSqrt(1.0 + dot(uv, uv));
+  let hit = traceRocks(origin, ray, depth);
+  if (hit.id >= 0.0) {
+    let stone = rockColor(origin + hit.t * ray, hit.normal, ray, angle * hit.t, hit.id);
+    return vec4f(mist(stone, ray, hit.t, 0.0), 1.0);
+  }
   var horizon = depression;
   if (abs(depression) < 0.016 && ray.x > 0.0) {
     let toe = roughness(vec2f(ray.x * 34.0, view.seed), 34.0 * pixel).x;
@@ -235,7 +262,7 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
   }
   var color: vec3f;
   if (horizon > -pixel) {
-    color = surface(ray, ground, footprint, pixel);
+    color = surface(ray, origin + depth * ray, depth, footprint, pixel, angle * depth, detail);
   }
   if (horizon < pixel) {
     let sky = coast(ray, pixel, daylight(ray, pixel));
@@ -246,7 +273,7 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
 }
 `;
 
-function createNoise(device) {
+export function createNoiseBindings(device) {
   const size = 512;
   const bytes = new Uint8Array(size * size * 4);
   let state = 1;
@@ -262,7 +289,16 @@ function createNoise(device) {
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
   device.queue.writeTexture({ texture }, bytes, { bytesPerRow: size * 4 }, [size, size]);
-  return texture.createView();
+  const sampler = device.createSampler({
+    addressModeU: "repeat",
+    addressModeV: "repeat",
+    minFilter: "linear",
+    magFilter: "linear",
+  });
+  return [
+    { binding: 1, resource: texture.createView() },
+    { binding: 2, resource: sampler },
+  ];
 }
 
 export async function createRenderer(canvas) {
@@ -273,7 +309,7 @@ export async function createRenderer(canvas) {
   const device = await adapter.requestDevice();
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: "opaque" });
-  const module = device.createShaderModule({ code: shader });
+  const module = device.createShaderModule({ code: beachWGSL });
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertex" },
@@ -283,18 +319,11 @@ export async function createRenderer(canvas) {
     size: 32,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
-  const sampler = device.createSampler({
-    addressModeU: "repeat",
-    addressModeV: "repeat",
-    minFilter: "linear",
-    magFilter: "linear",
-  });
   const bindings = device.createBindGroup({
     layout: pipeline.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer: uniforms } },
-      { binding: 1, resource: createNoise(device) },
-      { binding: 2, resource: sampler },
+      ...createNoiseBindings(device),
     ],
   });
 
