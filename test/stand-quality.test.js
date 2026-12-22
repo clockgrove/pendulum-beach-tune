@@ -61,6 +61,30 @@ test('a window boundary does not hide a second long stall', () => {
   assert.equal(quality.tier, 1);
 });
 
+test('spaced stalls still cost refreshes across clean windows', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  const changes = [];
+  for (let frame = 1; frame <= 4320; frame++) {
+    const tier = quality.tier;
+    const stalled = tier === 2 && frame % 60 === 0;
+    quality.sample(stalled ? 250 : at60, tier === 2 ? 14 : 9);
+    if (quality.tier !== tier) changes.push(frame);
+  }
+  assert.deepEqual(changes, [120, 240, 360]);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 7);
+  assert.equal(quality.tier, 2);
+});
+
+test('widely separated hitches regain grace after enough on-time frames', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  for (let i = 0; i < 3; i++) {
+    drive(quality, 179, at60, 14);
+    quality.sample(250, 14);
+    assert.equal(quality.tier, 2);
+  }
+});
+
 test('a sustained promotion can be repeated at the same cost after a temporary overload', () => {
   const quality = createQuality({ refreshMs: at60 });
   drive(quality, 30, 2 * at60, 21);
@@ -126,6 +150,22 @@ test('periodic misses after steady High windows settle on Medium until it gets c
     if (quality.tier !== tier) changes.push(frame + 1);
   }
   assert.deepEqual(changes, [150, 270, 420]);
+  assert.equal(quality.tier, 1);
+  drive(quality, 120, at60, 7);
+  assert.equal(quality.tier, 2);
+});
+
+test('long periodic overloads retain the failed promotion after ten steady seconds', () => {
+  const quality = createQuality({ refreshMs: at60 });
+  const changes = [];
+  for (let frame = 0; frame < 4500; frame++) {
+    const tier = quality.tier;
+    const phase = frame % 750;
+    const stalled = tier === 2 && phase >= 625 && phase < 630;
+    quality.sample(stalled ? 250 : at60, tier === 2 ? 14 : 9);
+    if (quality.tier !== tier) changes.push(frame + 1);
+  }
+  assert.deepEqual(changes, [630, 750, 1380]);
   assert.equal(quality.tier, 1);
   drive(quality, 120, at60, 7);
   assert.equal(quality.tier, 2);

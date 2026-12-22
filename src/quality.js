@@ -7,13 +7,15 @@ export const TIERS = [
 export function createQuality({ software, refreshMs }) {
   const highest = TIERS.length - 1;
   const windowFrames = Math.round(500 / refreshMs);
+  const cadenceSlack = 0.08;
   const retryBelow = TIERS.map(() => Infinity);
+  const previousRun = TIERS.map(() => 0);
   let mode = 'auto';
   let tier = software ? 0 : highest;
   let frames = 0;
   let elapsed = 0;
-  let stalled = false;
-  let stalledPreviously = false;
+  let stallDebtMs = 0;
+  let runWindows = 0;
   let successfulWindows = 0;
   let steadyWindows = 0;
   let totalCost = 0;
@@ -21,7 +23,7 @@ export function createQuality({ software, refreshMs }) {
   function setTier(next) {
     tier = next;
     frames = elapsed = 0;
-    stalled = stalledPreviously = false;
+    stallDebtMs = runWindows = 0;
     successfulWindows = steadyWindows = totalCost = 0;
   }
 
@@ -31,32 +33,37 @@ export function createQuality({ software, refreshMs }) {
     mode = choice;
     setTier(mode === 'auto' ? highest : index);
     retryBelow.fill(Infinity);
+    previousRun.fill(0);
   }
 
   function sample(intervalMs, costMs) {
     if (software || mode !== 'auto') return;
 
-    // Forgive one isolated hitch, but charge recurring stalls their full duration.
+    // A hitch is isolated again once the cadence allowance covers the lost refreshes.
+    stallDebtMs = Math.max(0, stallDebtMs - cadenceSlack * refreshMs);
     if (intervalMs > 2 * refreshMs) {
-      if (!stalled && !stalledPreviously) intervalMs = 2 * refreshMs;
-      stalled = true;
+      const isolated = stallDebtMs === 0;
+      stallDebtMs = Math.max(stallDebtMs, intervalMs - refreshMs);
+      if (isolated) intervalMs = 2 * refreshMs;
     }
     elapsed += intervalMs;
     totalCost += costMs;
     if (++frames < windowFrames) return;
     const cadence = elapsed / (frames * refreshMs);
     frames = elapsed = 0;
-    stalledPreviously = stalled;
-    stalled = false;
+    runWindows++;
 
     if (cadence > 1.04) {
       successfulWindows = steadyWindows = totalCost = 0;
-      if (cadence > 1.08 && tier > 0) setTier(tier - 1);
+      if (cadence > 1 + cadenceSlack && tier > 0) {
+        previousRun[tier] = runWindows;
+        setTier(tier - 1);
+      }
       return;
     }
 
-    // Ten seconds at display rate validates the climb through this tier.
-    if (retryBelow[tier] !== Infinity && ++successfulWindows === 20) {
+    // Observe at least ten seconds and twice the last run to outlast periodic overloads.
+    if (retryBelow[tier] !== Infinity && ++successfulWindows >= Math.max(20, 2 * previousRun[tier])) {
       retryBelow.fill(Infinity, 0, tier + 1);
     }
 
