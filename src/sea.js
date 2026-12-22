@@ -89,14 +89,32 @@ fn offshore(ray: vec3f, p: vec2f, footprint: f32, pixel: f32) -> vec3f {
   let crosswind = vec2f(-view.wind.y, view.wind.x);
   let windSpace = vec2f(dot(flow, crosswind), dot(flow, view.wind));
   let width = max(footprint / (1.0 + depth * distanceToEye), pixel * distanceToEye * scale);
-  let swellChop = band(windSpace * vec2f(0.70, 1.03) + water.slope, width * 0.68);
-  let packet = band(windSpace * vec2f(12.8, 12.5) + 1.8 * swellChop.xy, width * 0.84);
-  let speck = band(windSpace * vec2f(16.3, 23.4) + packet.xy, width * 4.0);
-  let grain = band(windSpace * vec2f(36.1, 55.2) + speck.zw, width * 12.6);
-  let facets = 0.64 * swellChop.w + 0.88 * packet.x + 0.63 * speck.y + 0.42 * grain.z;
-  let chop = (swellChop.xy + 0.75 * packet.zw + 0.7 * speck.xz + 0.5 * grain.xy) * (0.11 * strength);
-  let ripples = roughness(windSpace * 9.5, width * 6.0);
-  let slope = water.slope + chop + ripples.xy * (0.36 * strength);
+  let swellChop = band(windSpace * vec2f(0.70, 1.03) + water.slope, width * 1.03);
+  let packet = band(windSpace * vec2f(12.8, 12.5) + 1.8 * swellChop.xy, width * 12.8);
+  let speck = band(windSpace * vec2f(16.3, 23.4) + packet.xy, width * 23.4);
+  let grain = band(windSpace * vec2f(36.1, 55.2) + speck.zw, width * 55.2);
+  var facets = 0.64 * swellChop.w + 0.88 * packet.x + 0.63 * speck.y + 0.42 * grain.z;
+  var chop = swellChop.xy + 0.75 * packet.zw + 0.7 * speck.xz + 0.5 * grain.xy;
+
+  // A grazing ray sees the combined light of many small facets. Sample the
+  // distribution in angle so its projected footprint stays finite at the horizon.
+  let far = smoothstep(0.024, 0.076, width);
+  if (far > 0.0) {
+    let axis = vec2f(dot(view.wind, across), dot(view.wind, facing));
+    let drift = axis * (view.time * strength * 0.028);
+    // Whole texture turns meet at the azimuth seam opposite the sun.
+    let azimuth = atan2(lateral, dot(ray.xz, facing)) * (512.0 / 6.2831853);
+    let shift = axis * view.seed - drift;
+    let groups = band(vec2f(2.0 * azimuth, height * 364.0) + 0.43 * shift + 0.8 * water.slope,
+                      pixel * 364.0);
+    let flecks = band(vec2f(5.0 * azimuth, height * 845.0) + shift + groups.xy + water.slope,
+                      pixel * 845.0);
+    let haze = mix(0.69, 1.0, smoothstep(0.0, 0.013, height));
+    facets += far * (0.46 * groups.z + 1.36 * flecks.w) * haze;
+    chop += far * (groups.xy + flecks.xy);
+  }
+  let ripples = roughness(windSpace * 9.5, width * 9.5);
+  let slope = water.slope + chop * (0.11 * strength) + ripples.xy * (0.36 * strength);
   let normal = normalize(vec3f(slope.x, 1.0, slope.y));
   let reflected = reflect(ray, normal);
   let incidence = max(0.0, -dot(ray, normal));
@@ -119,7 +137,7 @@ fn offshore(ray: vec3f, p: vec2f, footprint: f32, pixel: f32) -> vec3f {
   let dy = (height - sun.y - 2.0 * dot(ray.xz, slope)) / (0.023 + 0.79 * rough);
   let glint = exp(10.0 * facets * min(1.0, strength) - 0.5 * (dx * dx + dy * dy));
   let shine = glint * (0.048 / (0.24 + 14.4 * rough)) * towardSun;
-  color += vec3f(1.0, 0.54, 0.13) * (0.33 * exp(-abs(dx) * 0.86) + shine) * towardSun;
+  color += vec3f(1.0, 0.54, 0.13) * (0.30 * exp(-abs(dx) * 0.86) + shine) * towardSun;
   return color;
 }
 `;
