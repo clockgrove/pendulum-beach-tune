@@ -1,23 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chromium } from 'playwright';
+import { openShorePage } from './shore-page.js';
 
 test('standing and crouching views resolve sand, intertidal growth and widening shadows', async t => {
-  const browser = await chromium.launch({
-    args: [
-      '--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-      '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--disable-vulkan-surface',
-    ],
-  });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.route('http://localhost/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' });
-    if (!/^\/src\/\w+\.js$/.test(path)) return route.abort();
-    return route.fulfill({ path: '.' + path });
-  });
-  await page.goto('http://localhost/');
+  const page = await openShorePage(t);
   const samples = await page.evaluate(async () => {
     const { createRenderer } = await import('/src/renderer.js');
     const canvas = document.querySelector('canvas');

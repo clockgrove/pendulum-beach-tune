@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chromium } from 'playwright';
+import { openShorePage } from './shore-page.js';
 import { bedHeight, rockHeight, rocks } from '../src/shore.js';
 
 // Read the same geometry that the fragment uses, before shading and haze.
@@ -94,21 +94,7 @@ async function sampleShore(device, shader, noise, points) {
 }
 
 test('the live beach draws the shared bed, two-tone stones and long soft shadows', async t => {
-  const browser = await chromium.launch({
-    args: [
-      '--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-      '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--disable-vulkan-surface',
-    ],
-  });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.route('http://localhost/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<canvas></canvas>' });
-    if (!/^\/src\/\w+\.js$/.test(path)) return route.abort();
-    return route.fulfill({ path: '.' + path });
-  });
-  await page.goto('http://localhost/');
+  const page = await openShorePage(t);
   const samples = rocks.flatMap(r => [[r.x, r.z], [r.x + 0.6 * r.rx, r.z]]);
   // Cross the isolated southern stone's shadow one and five metres down-sun.
   const strip = z => Array.from({ length: 401 }, (_, i) => [3.5 + 0.005 * i, z]);
