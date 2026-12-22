@@ -16,6 +16,8 @@ struct View {
   strength: f32,
   seaView: f32,
   waves: array<vec4f, ${waveCount}>,
+  x: f32,
+  scale: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -272,7 +274,7 @@ fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
 
 @fragment fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let open = view.seaView > 0.0;
-  let pixel = select(max(1.08 / view.size.y, 0.71 / view.size.x), 0.54 / view.size.y, open);
+  let pixel = select(view.scale * max(1.08 / view.size.y, 0.71 / view.size.x), 0.54 / view.size.y, open);
   let uv = (position.xy - 0.5 * view.size) * vec2f(pixel, -pixel);
   let up = uv.y * cos(view.pitch) + sin(view.pitch);
   let forward = cos(view.pitch) - uv.y * sin(view.pitch);
@@ -293,7 +295,7 @@ fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
       color = offshore(ray, ground + vec2f(-75.0, view.z), pixel * view.eye / (down * down), pixel);
     }
   } else {
-    let origin = vec3f(0.0, view.eye + bedHeight(vec2f(0.0, view.z)), view.z);
+    let origin = vec3f(view.x, view.eye + bedHeight(vec2f(view.x, view.z)), view.z);
     let footprint = fwidth(origin.y * ray.xz / max(depression, 0.0001));
     let detail = 1.0 - smoothstep(0.27, 1.28, max(footprint.x, footprint.y));
     let depth = groundDepth(origin, ray, detail);
@@ -366,8 +368,10 @@ export async function createRenderer(canvas, { skipSea = false } = {}) {
     vertex: { module, entryPoint: "vertex" },
     fragment: { module, entryPoint: "fragment", constants: { skipSea }, targets: [{ format }] },
   });
+  // View rounds the two camera floats after the wave array up to a 16-byte boundary.
+  const data = new Float32Array(uniformFloats + 4);
   const uniforms = device.createBuffer({
-    size: uniformFloats * 4,
+    size: data.byteLength,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const bindings = device.createBindGroup({
@@ -378,16 +382,16 @@ export async function createRenderer(canvas, { skipSea = false } = {}) {
     ],
   });
 
-  const data = new Float32Array(uniformFloats);
   function draw({
     width, height, time, seed, yaw, pitch, z, heightMeters,
-    wind = 7, direction = -55, seaView = false,
+    wind = 7, direction = -55, seaView = false, x = 0, scale = 1,
   }) {
     if (width !== canvas.width) canvas.width = width;
     if (height !== canvas.height) canvas.height = height;
     data.set([width, height, time, seed, yaw, pitch, z, heightMeters]);
     data[11] = Number(seaView);
     writeWaves(data, wind, direction, time, seed);
+    data.set([x, scale], uniformFloats);
     device.queue.writeBuffer(uniforms, 0, data);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
