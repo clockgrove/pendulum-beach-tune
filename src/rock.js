@@ -152,10 +152,15 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
   let height = level + uneven;
   // Spray reaches the shoulders offshore, leaving the highest mineral exposed.
   let spray = smoothstep(0.0, 0.11, -bedHeight(shoreRock(i32(id)).center.xz));
-  let cap = smoothstep(0.545, 0.605, level + 0.35 * uneven);
-  let drying = mix(smoothstep(0.32, 0.49, height), cap, spray);
+  let immersion = spray * (1.0 - smoothstep(0.31, 0.56, level));
+  let transmission = vec3f(1.0) - vec3f(0.48, 0.42, 0.36) * immersion;
+  let cap = smoothstep(0.55, 0.626, level + 0.22 * uneven);
+  // At grazing angles the reflected sky masks mineral under the last thin film.
+  let glaze = (1.0 - smoothstep(0.61, 0.72, level)) * (1.0 - smoothstep(0.18, 0.87, dot(normal, -ray)));
+  let drying = mix(smoothstep(0.32, 0.49, height), cap * (1.0 - 0.73 * glaze), spray);
   let film = wet + spray * vec3f(0.015, 0.035, 0.051) * (0.86 + 0.87 * sky + 0.74 * lip);
-  let stone = mix(film, dry, drying) * cavity;
+  let capMineral = dry * (vec3f(1.0) - vec3f(0.03, 0.07, 0.11) * spray);
+  let stone = mix(film * transmission, capMineral, drying) * cavity;
   let tide = smoothstep(0.012, 0.047, height) * (1.0 - smoothstep(0.25, 0.31, height));
   let spread = fieldA.x + 0.48 * fieldB.z + 0.24 * grain.y;
   let shelter = smoothstep(-0.16, 0.21, fieldA.y);
@@ -195,6 +200,6 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
   }
   let shade = mix(vec3f(1.0), vec3f(0.29, 0.40, 0.53), spray);
   let growthColor = life * shade * (0.97 + 0.22 * diffuse) + film * (0.47 * spray);
-  return mix(stone, growthColor, colony);
+  return mix(stone, growthColor * transmission, colony);
 }
 `;
