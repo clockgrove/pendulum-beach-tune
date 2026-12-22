@@ -1,0 +1,13 @@
+{
+  "name": "pendulum-beach-tune",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "pretest:full": "node -e \"require('playwright').chromium.launch().then(browser => browser.close(), () => process.exit(1))\" || playwright install chromium-headless-shell",
+    "test:full": "node --test browser/*.test.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
