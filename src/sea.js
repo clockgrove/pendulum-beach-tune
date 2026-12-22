@@ -1,0 +1,105 @@
+// Deep-water dispersion, with logarithmic spacing and different headings in each band.
+// Pack wave vectors, amplitudes and phases once per draw, shared by all fragments.
+export const waveCount = 32;
+export const uniformFloats = 12 + 4 * waveCount;
+
+export function writeWaves(data, wind, direction, time, seed) {
+  const strength = Math.sqrt(wind / 7);
+  const angle = direction * Math.PI / 180;
+  data.set([Math.cos(angle), Math.sin(angle), strength], 8);
+  for (let i = 0; i < waveCount; i++) {
+    const k = 0.32 * 1.211 ** i;
+    const heading = angle + (0.54 + i * 0.024) * Math.sin(i * 2.4 + 0.7);
+    const amplitude = strength * 0.034 / k;
+    const phase = seed * Math.sin(i * 37.6 + 9) * 53 - time * Math.sqrt(9.81 * k);
+    const offset = 12 + 4 * i;
+    data[offset] = k * Math.cos(heading);
+    data[offset + 1] = k * Math.sin(heading);
+    data[offset + 2] = amplitude;
+    data[offset + 3] = phase % (2 * Math.PI);
+  }
+}
+
+export const sea = /* wgsl */ `
+struct Water {
+  slope: vec2f,
+  crest: f32,
+  variance: f32,
+}
+
+fn waves(p: vec2f, footprint: f32) -> Water {
+  var slope = vec2f(0.0);
+  var crest = 0.0;
+  var variance = 0.0;
+  var point = p;
+  for (var i = 0; i < ${waveCount}; i++) {
+    let wave = view.waves[i];
+    let k = length(wave.xy);
+    let phase = dot(wave.xy, point) + wave.w;
+    let weight = 1.0 - smoothstep(0.5, 2.8, footprint * k);
+    let steepness = wave.xy * wave.z;
+    let rise = sin(phase) * weight;
+    let tilt = steepness * (cos(phase) * weight);
+    slope -= tilt;
+    // Orbital displacement by longer waves crowds the ripples towards their crests.
+    point -= tilt / k;
+    crest += rise * wave.z * min(k, 1.8);
+    variance += 0.5 * dot(steepness, steepness) * (1.0 - weight * weight);
+  }
+  return Water(slope * clamp(1.0 + 1.8 * crest, 0.65, 1.7), crest, variance);
+}
+
+fn offshore(ray: vec3f, p: vec2f, footprint: f32, pixel: f32) -> vec3f {
+  if (skipSea) { return vec3f(0.05, 0.14, 0.23); }
+  let water = waves(p, footprint);
+  let strength = view.strength;
+  let rough = sqrt(water.variance);
+  let height = max(0.0, -ray.y);
+  let facing = normalize(sun.xz);
+  let across = vec2f(facing.y, -facing.x);
+  let lateral = dot(ray.xz, across);
+  let towardSun = max(0.0, dot(ray.xz, facing));
+  let warmth = pow(towardSun, 13.0);
+  let backlight = smoothstep(0.1, 0.95, towardSun);
+  // Steep wave faces foreshorten the long axis of a grazing pixel's footprint.
+  // Integrate the reduced depth gradient to sample the unresolved capillary bands.
+  let distanceToEye = view.eye / max(height, 0.0001);
+  let depth = 0.033;
+  let scale = log(1.0 + depth * distanceToEye) / (depth * distanceToEye);
+  let flow = p + (scale - 1.0) * ray.xz * distanceToEye - view.wind * (0.34 * strength * view.time);
+  let strip = vec2f(dot(flow, across), dot(flow, facing));
+  let width = max(footprint / (1.0 + depth * distanceToEye), pixel * distanceToEye * scale * 9.0);
+  let packet = band(strip * vec2f(13.4, 0.524) + 2.2 * water.slope, width * 0.36);
+  let speck = band(strip * vec2f(28.1, 1.42) + packet.xy, width * 0.91);
+  let grain = band(strip * vec2f(55.2, 7.8) + speck.zw, width * 3.6);
+  let facets = mix(packet.x, grain.w, 0.81 * smoothstep(0.06, 0.17, height))
+             + 0.56 * speck.y + 0.40 * grain.z;
+  let chop = (packet.zw + 0.75 * speck.xz + 0.5 * grain.xy) * (0.09 * strength);
+  let ripples = roughness(flow * 9.5, width * 6.0);
+  let slope = water.slope + chop + ripples.xy * (0.36 * strength);
+  let normal = normalize(vec3f(slope.x, 1.0, slope.y));
+  let reflected = reflect(ray, normal);
+  let incidence = max(0.0, -dot(ray, normal));
+  let fresnel = exp(-5.2 * incidence);
+  let shadow = smoothstep(-0.12 - rough, 0.15 + rough, reflected.y);
+  let sky = mix(vec3f(0.22, 0.34, 0.47), vec3f(0.32, 0.225, 0.175), warmth);
+  let deep = vec3f(0.019, 0.057, 0.094);
+  let face = smoothstep(0.10, 0.45, incidence - 0.56 * height + water.crest);
+  let through = face * backlight * exp(-4.0 * rough);
+  let body = deep + through * vec3f(0.012, 0.38, 0.23);
+  var color = mix(body, sky, shadow * (0.21 + 0.72 * fresnel));
+  color += vec3f(0.053, 0.14, 0.15) * height * shadow;
+  color += vec3f(0.086, 0.031, 0.012) * warmth * exp(-5.5 * height);
+
+  // A sun-facing facet reflects the disc when its slope bisects the two rays.
+  // Preserve the spread of slopes lost to filtering as a wider, dimmer lobe.
+  let sigma = 0.010 + 0.119 * rough;
+  let spread = sigma + (sun.y + height) * strength * 0.135;
+  let dx = (lateral + (height + sun.y) * dot(across, slope)) / spread;
+  let dy = (height - sun.y - 2.0 * dot(ray.xz, slope)) / (0.023 + 0.79 * rough);
+  let glint = exp(7.25 * facets * min(1.0, strength) - 0.5 * (dx * dx + dy * dy));
+  let shine = glint * (0.185 / (0.12 + 14.0 * rough)) * towardSun;
+  color += vec3f(1.0, 0.54, 0.13) * (0.20 * exp(-abs(dx) * 0.71) + shine) * towardSun;
+  return color;
+}
+`;

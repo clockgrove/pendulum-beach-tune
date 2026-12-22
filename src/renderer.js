@@ -1,3 +1,5 @@
+import { sea, uniformFloats, waveCount, writeWaves } from "./sea.js";
+
 const shader = /* wgsl */ `
 struct View {
   size: vec2f,
@@ -7,6 +9,10 @@ struct View {
   pitch: f32,
   z: f32,
   eye: f32,
+  wind: vec2f,
+  strength: f32,
+  seaView: f32,
+  waves: array<vec4f, ${waveCount}>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -19,6 +25,7 @@ struct View {
 }
 
 const sun = vec3f(-0.235, 0.083, 0.968);
+override skipSea: bool = false;
 const gold = vec3f(1.0, 0.64, 0.32);
 
 fn noise(p: vec2f) -> vec4f {
@@ -63,8 +70,9 @@ fn atmosphere(ray: vec3f) -> vec3f {
 fn daylight(ray: vec3f, pixel: f32) -> vec3f {
   let h = max(ray.y, 0.0);
   let plane = ray.xz / (0.035 + h);
-  let coords = plane * vec2f(0.83, 1.85) + vec2f(7.31 * view.seed, 8.0);
-  let width = 1.85 * pixel / ((h + 0.035) * (h + 0.035));
+  let skyPlane = vec2f(ray.x * 5.5, ray.y * 18.0);
+  let coords = select(plane * vec2f(0.83, 1.85), skyPlane, view.seaView > 0.0) + vec2f(7.31 * view.seed, 8.0);
+  let width = select(1.85 * pixel / ((h + 0.035) * (h + 0.035)), pixel * 18.0, view.seaView > 0.0);
   let wind = roughness(coords * 0.35, width * 0.35);
   let vapour = roughness(coords + 1.1 * wind.xy, width);
   let clouds = smoothstep(0.02, 0.30, vapour.x + 0.50 * wind.y)
@@ -75,6 +83,22 @@ fn daylight(ray: vec3f, pixel: f32) -> vec3f {
   let sky = mix(atmosphere(ray), tint, clouds * 0.39);
   let disc = 1.0 - smoothstep(0.009 - pixel, 0.009 + pixel, light);
   let core = vec3f(1.0, 0.67, 0.26) * (0.25 * exp(-90.0 * light));
+  if (view.seaView > 0.0) {
+    let glow = exp(-9.8 * light);
+    let evening = mix(vec3f(0.83, 0.365, 0.134), vec3f(0.54, 0.41, 0.32), h * 4.8)
+                + vec3f(0.91, 0.92, 0.50) * glow;
+    let detail = roughness(coords * 7.4 + 2.5 * vapour.xy, width * 7.4);
+    let low = roughness(coords * vec2f(3.6, 6.5) + 1.3 * detail.xy, width * 6.5);
+    let layer = exp(-25.0 * h);
+    let density = smoothstep(-0.04, 0.19, vapour.x + 0.5 * wind.y + h * 0.42 + detail.z * 0.32
+                              + layer * (0.24 + low.z * 2.3)) * smoothstep(0.0, 0.023, h);
+
+    let cloud = vec3f(0.168, 0.095, 0.084) + vec3f(0.99, 0.58, 0.21) * (glow + 0.32 * layer)
+              + vec3f(0.16, 0.092, 0.067) * detail.y;
+    let silver = (1.0 - density) * density * glow;
+    let sunset = mix(evening, cloud, density) + vec3f(3.7, 2.4, 1.2) * silver;
+    return mix(sunset + 4.0 * core, vec3f(1.0), disc);
+  }
   return mix(sky + core, vec3f(1.0, 1.0, 0.966), disc);
 }
 
@@ -120,20 +144,7 @@ fn beach(p: vec2f, px: f32, wet: f32, grain: vec4f) -> vec3f {
          + vec3f(0.21, 0.17, 0.15) * (dunes.y + dunes.w);
 }
 
-// Beyond the breakers a pixel spans many facets. Resolve their light in angular bands.
-fn offshore(ray: vec3f, pixel: f32, t: f32) -> vec3f {
-  let q = vec2f(75.0 * ray.x + 42.0 * ray.z, 360.0 * ray.y) + vec2f(view.seed, -0.11 * t);
-  let broad = band(q, 360.0 * pixel);
-  let fine = band(vec2f(2.52, 1.71) * q + 0.22 * broad.zw + vec2f(0.07 * t, 9.8), 616.0 * pixel);
-  let facet = 0.83 * broad.x + 1.07 * fine.y;
-  let glint = smoothstep(0.06, 0.25, facet);
-  let offset = distance(ray.xz, sun.xz);
-  let glow = exp(-6.0 * offset);
-  let column = exp(-offset * (31.0 - 102.0 * min(-ray.y, 0.15)));
-  let sea = mix(vec3f(0.17, 0.235, 0.262), vec3f(0.44, 0.333, 0.235), glow);
-  let chop = 0.29 * facet + 0.088 * broad.z;
-  return sea + vec3f(chop) + gold * column * (0.15 + 2.0 * glint * glint);
-}
+${sea}
 
 fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
   let t = view.time;
@@ -188,8 +199,9 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
     let path = exp(-abs(delta.x) * 18.0 - abs(delta.y) * 4.6);
     color += wet * (gold * path * 0.58 + vec3f(1.0, 0.82, 0.49) * sparkle);
 
-    if (distant > 0.0) {
-      color = mix(color, offshore(ray, pixel, t), distant * sea);
+    if (sea > 0.0) {
+      let open = offshore(ray, world, length(footprint), pixel);
+      color = mix(color, open, sea * smoothstep(0.2, 2.8, water));
     }
     let drift = p - vec2f(0.23 * tide + 0.07 * t, 0.033 * t);
     let cells = (drift + 0.067 * rolling.zw) * vec2f(16.0, 10.0);
@@ -218,27 +230,34 @@ fn surface(ray: vec3f, ground: vec2f, footprint: vec2f, pixel: f32) -> vec3f {
 }
 
 @fragment fn fragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  let pixel = max(1.08 / view.size.y, 0.71 / view.size.x);
+  let open = view.seaView > 0.0;
+  let pixel = select(max(1.08 / view.size.y, 0.71 / view.size.x), 0.54 / view.size.y, open);
   let uv = (position.xy - 0.5 * view.size) * vec2f(pixel, -pixel);
   let up = uv.y * cos(view.pitch) + sin(view.pitch);
   let forward = cos(view.pitch) - uv.y * sin(view.pitch);
   let heading = vec2f(sin(view.yaw), cos(view.yaw));
   let horizontal = forward * heading + uv.x * vec2f(heading.y, -heading.x);
   let ray = normalize(vec3f(horizontal.x, up, horizontal.y));
-  let depression = max(ray.x * 0.039, 0.0) - ray.y;
-  let ground = view.eye * ray.xz / max(depression, 0.0001);
+  let depression = select(max(ray.x * 0.039, 0.0), 0.0, open) - ray.y;
+  let down = max(depression, 0.0001);
+  let ground = view.eye * ray.xz / down;
   let footprint = fwidth(ground);
   var horizon = depression;
-  if (abs(depression) < 0.016 && ray.x > 0.0) {
+  if (!open && abs(depression) < 0.016 && ray.x > 0.0) {
     let toe = roughness(vec2f(ray.x * 34.0, view.seed), 34.0 * pixel).x;
     horizon -= (0.004 + 0.009 * toe) * smoothstep(0.0, 0.20, ray.x);
   }
   var color: vec3f;
   if (horizon > -pixel) {
-    color = surface(ray, ground, footprint, pixel);
+    if (open) {
+      color = offshore(ray, ground + vec2f(-75.0, view.z), pixel * view.eye / (down * down), pixel);
+    } else {
+      color = surface(ray, ground, footprint, pixel);
+    }
   }
   if (horizon < pixel) {
-    let sky = coast(ray, pixel, daylight(ray, pixel));
+    var sky = daylight(ray, pixel);
+    if (!open) { sky = coast(ray, pixel, sky); }
     color = mix(sky, color, smoothstep(-pixel, pixel, horizon));
   }
   let dither = textureLoad(field, vec2i(position.xy) % vec2i(512), 0).w - 0.5;
@@ -265,7 +284,7 @@ function createNoise(device) {
   return texture.createView();
 }
 
-export async function createRenderer(canvas) {
+export async function createRenderer(canvas, { skipSea = false } = {}) {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw new Error("No WebGPU adapter available");
   const context = canvas.getContext("webgpu");
@@ -277,10 +296,10 @@ export async function createRenderer(canvas) {
   const pipeline = await device.createRenderPipelineAsync({
     layout: "auto",
     vertex: { module, entryPoint: "vertex" },
-    fragment: { module, entryPoint: "fragment", targets: [{ format }] },
+    fragment: { module, entryPoint: "fragment", constants: { skipSea }, targets: [{ format }] },
   });
   const uniforms = device.createBuffer({
-    size: 32,
+    size: uniformFloats * 4,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
   const sampler = device.createSampler({
@@ -298,10 +317,20 @@ export async function createRenderer(canvas) {
     ],
   });
 
-  function draw({ width, height, time, seed, yaw, pitch, z, heightMeters }) {
+  const data = new Float32Array(uniformFloats);
+  function draw({
+    width, height, time, seed, yaw, pitch, z, heightMeters,
+    wind = 7, direction = -55, seaView = false,
+  }) {
     if (width !== canvas.width) canvas.width = width;
     if (height !== canvas.height) canvas.height = height;
-    const data = new Float32Array([width, height, time, seed, yaw, pitch, z, heightMeters]);
+    if (seaView) {
+      yaw = Math.atan2(-0.235, 0.968);
+      pitch = -Math.atan((0.5 - 0.329) * 0.54);
+    }
+    data.set([width, height, time, seed, yaw, pitch, z, heightMeters]);
+    data[11] = Number(seaView);
+    writeWaves(data, wind, direction, time, seed);
     device.queue.writeBuffer(uniforms, 0, data);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
