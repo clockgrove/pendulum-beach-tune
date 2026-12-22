@@ -31,8 +31,10 @@ live timing measurement is available.
 
 Use `wind` to set wind speed in m/s (clamped to 0–24, default 7). Try 1 for calm water, 7 for moderate
 wind or 16 for a rough sea. The waves travel in `direction` degrees from shoreward (+X) towards +Z
-along the beach. The default is −55°. Add `view=sea` to look towards the low sun from offshore
-with the controls hidden, for example [the moderate sea at four seconds](./?view=sea&t=4&seed=1&wind=7&direction=-55).
+along the beach. The default is −55°. Add `view=sea` to start offshore facing the low sun. The live view
+shows the quality and movement controls. Freezing the offshore view with `t` hides the controls for captures,
+as in [the moderate sea at four seconds](./?view=sea&t=4&seed=1&wind=7&direction=-55).
+You can drag or use the arrow keys to look around in either view.
 
 On a machine with the GPU capture service, save a full-size still with
 

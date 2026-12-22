@@ -3,6 +3,12 @@
 export const waveCount = 32;
 export const uniformFloats = 12 + 4 * waveCount;
 
+// Centre the sun and place the horizon 32.9% down the offshore view.
+export const seaPose = {
+  yaw: Math.atan2(-0.235, 0.968),
+  pitch: -Math.atan((0.5 - 0.329) * 0.54),
+};
+
 export function writeWaves(data, wind, direction, time, seed) {
   const strength = Math.sqrt(wind / 7);
   const angle = direction * Math.PI / 180;

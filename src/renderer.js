@@ -324,10 +324,6 @@ export async function createRenderer(canvas, { skipSea = false } = {}) {
   }) {
     if (width !== canvas.width) canvas.width = width;
     if (height !== canvas.height) canvas.height = height;
-    if (seaView) {
-      yaw = Math.atan2(-0.235, 0.968);
-      pitch = -Math.atan((0.5 - 0.329) * 0.54);
-    }
     data.set([width, height, time, seed, yaw, pitch, z, heightMeters]);
     data[11] = Number(seaView);
     writeWaves(data, wind, direction, time, seed);

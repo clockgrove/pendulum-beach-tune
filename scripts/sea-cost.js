@@ -1,5 +1,6 @@
 import { TIERS } from '../src/quality.js';
 import { createRenderer } from '../src/renderer.js';
+import { seaPose } from '../src/sea.js';
 
 window.beachReady = false;
 const output = document.querySelector('pre');
@@ -30,7 +31,7 @@ async function measure() {
   for (const { name, scale } of TIERS) {
     const frame = {
       width: 1920 * scale, height: 1080 * scale, time: 4, seed: 1,
-      yaw: 0, pitch: -0.075, z: 0, heightMeters: 1.6,
+      ...seaPose, z: 0, heightMeters: 1.6,
       wind: 7, direction: -55, seaView: true,
     };
     await batch(full, frame);
