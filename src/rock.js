@@ -1,4 +1,20 @@
+import { bedHeight, rockHeight, rocks } from './shore.js';
+
+// Fit the tide bands below the cut crown, allowing for 0.12 m of noise
+// above the 0.49 m dry threshold. Tall rocks keep the still-water datum.
+function tideProfile(rock) {
+  const { x, z } = rock;
+  const crown = rockHeight(rock, x, z);
+  if (crown >= 0.61) return 'vec2f(0.0, 1.0)';
+  const base = Math.max(0, bedHeight(x, z));
+  return `vec2f(${base}, ${0.61 / (crown - base)})`;
+}
+
 export const rockWGSL = /* wgsl */ `
+const tideProfiles = array(
+  ${rocks.map(tideProfile).join(',\n  ')}
+);
+
 // Interpolate neighbouring slices so bedding and cracks wrap over the crown.
 fn rockField(p: vec3f, px: f32) -> vec4f {
   let stepUV = vec2f(37.0, 71.0);
@@ -116,7 +132,9 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
   let mineral = vec3f(0.61, 0.56, 0.49) + vec3f(0.32, 0.23, 0.11) * fieldA.x
               + 0.28 * lamina.y + 0.29 * grain.w + 0.21 * lip;
   let dry = mineral * (vec3f(0.58, 0.61, 0.66) + n.y * 0.30 + gold * diffuse * 0.63);
-  let height = point.y + 0.13 * fieldA.z + 0.048 * fieldB.y + 0.021 * grain.x;
+  let profile = tideProfiles[i32(id)];
+  let height = (point.y - profile.x) * profile.y
+             + 0.13 * fieldA.z + 0.048 * fieldB.y + 0.021 * grain.x;
   let stone = mix(wet, dry, smoothstep(0.32, 0.49, height)) * cavity;
   let tide = smoothstep(0.012, 0.047, height) * (1.0 - smoothstep(0.25, 0.31, height));
   let spread = fieldA.x + 0.48 * fieldB.z + 0.24 * grain.y;

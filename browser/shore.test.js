@@ -10,8 +10,18 @@ async function sampleShore(device, shader, noise, points) {
       geometry: vec4f,
       sand: vec4f,
       rock: vec4f,
+      tones: vec4f,
     }
     @group(0) @binding(3) var<storage, read_write> data: array<Probe>;
+
+    // Sample a stone directly because a neighbour can hide its crown from above.
+    fn faceColor(id: i32, origin: vec3f, ray: vec3f) -> vec3f {
+      let r = shoreRock(id);
+      let p = rockLocal(r, origin - r.center);
+      let d = rockLocal(r, ray);
+      let t = rockIntervals(r, p, normalize(d)).entry / length(d);
+      return rockColor(origin + ray * t, rockNormal(r, p + d * t), ray, 0.003, f32(id));
+    }
 
     @compute @workgroup_size(1)
     fn sampleShore(@builtin(global_invocation_id) index: vec3u) {
@@ -37,14 +47,25 @@ async function sampleShore(device, shader, noise, points) {
       let shells = rockColor(lower, front, -front, 0.0004, 0.0);
       let kelp = rockColor(lower + vec3f(0.0, 0.13, 0.0), front, -front, 0.0004, 0.0);
       data[index.x].rock = vec4f(shells.r, kelp);
+
+      let id = i32(index.x / 9u);
+      if (id < rockCount) {
+        let r = shoreRock(id);
+        let offset = (f32(index.x % 9u) - 4.0) * 0.04 * r.bound;
+        let center = r.center + vec3f(offset, 0.0, 0.0);
+        let base = max(0.0, bedHeight(center.xz));
+        let crown = faceColor(id, center, down);
+        let foot = faceColor(id, vec3f(center.x, base, center.z), -front);
+        data[index.x].tones = vec4f(crown.rb, foot.rb);
+      }
     }
   ` });
   const pipeline = await device.createComputePipelineAsync({
     layout: 'auto', compute: { module, entryPoint: 'sampleShore' },
   });
   const count = Math.max(32 * 32, points.length);
-  const input = new Float32Array(count * 12);
-  points.forEach((point, i) => input.set(point, i * 12));
+  const input = new Float32Array(count * 16);
+  points.forEach((point, i) => input.set(point, i * 16));
   const size = input.byteLength;
   const data = device.createBuffer({
     size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
@@ -65,7 +86,7 @@ async function sampleShore(device, shader, noise, points) {
   device.queue.submit([encoder.finish()]);
   await output.mapAsync(GPUMapMode.READ);
   const values = new Float32Array(output.getMappedRange());
-  const result = Array.from({ length: count }, (_, i) => Array.from(values.subarray(i * 12, i * 12 + 12)));
+  const result = Array.from({ length: count }, (_, i) => Array.from(values.subarray(i * 16, i * 16 + 16)));
   output.unmap();
   output.destroy();
   data.destroy();
@@ -141,7 +162,15 @@ test('the live beach draws the shared bed, two-tone stones and long soft shadows
   assert.ok(sand.some(([, , red, blue]) => red > 0.78 && blue > 0.5), 'pale shell');
   assert.ok(sand.some(([, , red]) => red < 0.32), 'embedded objects shade the bed');
   assert.ok(sand.some(([, , red, blue]) => red === 0.5 && blue === 0.5), 'open sand between objects');
-  const rock = probes.map(p => p.slice(8));
+  for (const i of rocks.keys()) {
+    const band = probes.slice(i * 9, i * 9 + 9);
+    const mean = channel => band.reduce((sum, p) => sum + p[channel], 0) / band.length;
+    const [red, blue, baseRed, baseBlue] = [12, 13, 14, 15].map(mean);
+    assert.ok(red > 0.32 && red > blue, `rock ${i} pale mineral crown R ${red}, B ${blue}`);
+    const contrast = (red + blue - baseRed - baseBlue) / 2;
+    assert.ok(contrast > 0.15, `rock ${i} crown to wet foot contrast ${contrast}`);
+  }
+  const rock = probes.map(p => p.slice(8, 12));
   assert.ok(rock.filter(([red]) => red > 0.72).length > 5, 'bright barnacle rims');
   assert.ok(rock.filter(([, r, g, b]) => g > r && g - b > 0.16).length > 5, 'olive weed blades');
   assert.ok(cap > foot + 20, `mineral cap ${cap}, wet foot ${foot}`);
