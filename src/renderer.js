@@ -155,6 +155,31 @@ fn mist(color: vec3f, ray: vec3f, depth: f32, wet: f32) -> vec3f {
   return mix(color, air, haze * mix(0.87, 0.34, wet));
 }
 
+fn swashTide(phase: f32) -> f32 {
+  return 0.41 * sin(phase) + 0.11 * sin(phase * 2.0 + 0.78);
+}
+
+fn stoneSurface(point: vec3f, hit: RockHit, ray: vec3f, width: f32) -> vec3f {
+  let stone = rockColor(point, hit.normal, ray, width, hit.id);
+  let bed = bedHeight(point.xz);
+  let lift = point.y - max(0.0, bed);
+  let contact = 1.0 - smoothstep(0.0, 0.095, lift);
+  var color = stone * (1.0 - 0.46 * contact);
+  if (point.y < 0.07 && bed < 0.04 && width < 0.024) {
+    let drift = vec2f(0.23, -0.11) * view.time;
+    let wash = band(14.0 * point.xz + drift, 14.0 * width);
+    let bubbles = band(71.0 * point.xz + 2.3 * drift, 71.0 * width);
+    let tide = swashTide(0.92 * view.time - 0.28 * point.z + 0.5 * wash.w);
+    let crest = 0.021 + 0.039 * tide + 0.035 * wash.x + 0.013 * bubbles.z;
+    let edge = 1.0 - smoothstep(0.0, 0.007 + width, abs(point.y - crest));
+    let froth = smoothstep(-0.18, 0.28, wash.y + 0.7 * bubbles.x);
+    let reach = (1.0 - smoothstep(0.0, 0.04, bed)) * (1.0 - smoothstep(0.05, 0.07, point.y));
+    let foam = edge * froth * reach * (1.0 - smoothstep(0.008, 0.024, width));
+    color = mix(color, vec3f(0.79, 0.75, 0.69), foam * 0.76);
+  }
+  return mist(color, ray, hit.t, 0.0);
+}
+
 fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
            pixel: f32, width: f32, shoreDetail: f32) -> vec3f {
   let t = view.time;
@@ -170,7 +195,7 @@ fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
   var color = scatterColor(point, ray, width, base);
   if (wet > 0.0) {
     let phase = 0.92 * t - 0.28 * world.y + 0.5 * sand.w;
-    let tide = 0.41 * sin(phase) + 0.11 * sin(phase * 2.0 + 0.78);
+    let tide = swashTide(phase);
     let water = shoreDetail * tide - across + 0.024 * grain.w;
     let swash = smoothstep(-coastWidth, coastWidth, water);
     let sea = smoothstep(0.04 - footprint.x, 1.97 + footprint.x, water);
@@ -247,13 +272,18 @@ fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
   let footprint = fwidth(origin.y * ray.xz / max(depression, 0.0001));
   let detail = 1.0 - smoothstep(0.27, 1.28, max(footprint.x, footprint.y));
   let depth = groundDepth(origin, ray, detail);
-  // A pixel stretches along the bed at grazing angles. Keep its narrower
-  // cross-ray width for resolving grains, small stones and steep faces.
-  let angle = pixel * inverseSqrt(1.0 + dot(uv, uv));
+  let point = origin + depth * ray;
+  let dx = dpdx(point.xz);
+  let dy = dpdy(point.xz);
+  // Resolve foreground grain by projected area. At grazing angles the
+  // long axis alone can span a ripple, even on a narrow pixel footprint.
+  let areaWidth = sqrt(abs(dx.x * dy.y - dx.y * dy.x));
+  let span = max(length(dx), length(dy));
+  let width = mix(areaWidth, span, smoothstep(0.005, 0.028, span));
   let hit = traceRocks(origin, ray, depth);
   if (hit.id >= 0.0) {
-    let stone = rockColor(origin + hit.t * ray, hit.normal, ray, angle * hit.t, hit.id);
-    return vec4f(mist(stone, ray, hit.t, 0.0), 1.0);
+    let angle = pixel * inverseSqrt(1.0 + dot(uv, uv));
+    return vec4f(stoneSurface(origin + hit.t * ray, hit, ray, angle * hit.t), 1.0);
   }
   var horizon = depression;
   if (abs(depression) < 0.016 && ray.x > 0.0) {
@@ -262,7 +292,7 @@ fn surface(ray: vec3f, point: vec3f, depth: f32, footprint: vec2f,
   }
   var color: vec3f;
   if (horizon > -pixel) {
-    color = surface(ray, origin + depth * ray, depth, footprint, pixel, angle * depth, detail);
+    color = surface(ray, point, depth, footprint, pixel, width, detail);
   }
   if (horizon < pixel) {
     let sky = coast(ray, pixel, daylight(ray, pixel));

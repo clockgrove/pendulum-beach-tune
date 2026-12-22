@@ -50,10 +50,10 @@ fn barnacles(uv: vec2f, px: f32, light: vec2f, grit: vec4f) -> vec3f {
                              * smoothstep(0.09, 0.14, shell.y));
   let plate = mix(inner, rim, smoothstep(0.52 - aa, 0.60 + aa, radius));
   let color = mix(plate, stone, smoothstep(0.98 - aa, 1.04 + aa, radius));
-  return mix(vec3f(0.56, 0.53, 0.45), color + grit.z * 0.34, relief);
+  return color + grit.z * 0.34;
 }
 
-fn rockWeed(uv: vec2f, px: f32, grit: vec4f) -> vec3f {
+fn rockWeed(uv: vec2f, grit: vec4f) -> vec3f {
   let p = vec2f(uv.x - 0.41 * uv.y, uv.y) * vec2f(78.0, 41.0);
   var depth = 0.0;
   var blade = vec3f(0.0);
@@ -78,8 +78,7 @@ fn rockWeed(uv: vec2f, px: f32, grit: vec4f) -> vec3f {
   let olive = vec3f(0.34, 0.39, 0.15) * (0.61 + 0.53 * blade.z + 0.26 * grit.z);
   let spots = smoothstep(0.36, 0.49, grit.x) * 0.27;
   let color = olive + vec3f(0.76, 0.95, 1.0) * (shine + spots);
-  let weed = mix(vec3f(0.046, 0.058, 0.037), color, sqrt(depth));
-  return mix(weed, vec3f(0.23, 0.27, 0.13), smoothstep(0.001, 0.005, px));
+  return mix(vec3f(0.046, 0.058, 0.037), color, sqrt(depth));
 }
 
 fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f {
@@ -87,25 +86,41 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
   let fieldA = rockField(p * 6.0, px * 6.0);
   let fieldB = rockField(p * 27.0 + 1.3 * fieldA.xyz, px * 27.0);
   let chips = rockField(p * 112.0 + fieldB.yzw, px * 112.0);
+  let flakes = rockField(p * 381.0 + chips.xzy, px * 381.0);
   let grit = rockField(p * 1460.0, px * 1460.0);
-  let grain = fieldA + 0.74 * fieldB + 0.52 * chips + 0.39 * grit;
-  let n = normalize(normal + 0.46 * grain.xyz);
+  let grain = chips + 0.72 * flakes + 0.53 * grit;
+
+  // Tilt the bedding through the stone. A chipped lip catches light on one
+  // side of each fissure and the opposite face shades its interior.
+  let dip = vec3f(0.35 * sin(id * 3.5 + 1.0), 1.0, -0.24);
+  let layer = dot(p, dip) + 0.038 * fieldA.w + 0.009 * fieldB.z;
+  let lamina = rockField(vec3f(p.x * 8.0, layer * 41.0, p.z * 9.0), px * 41.0);
+  let seam = lamina.x + 0.32 * fieldA.z + 0.21 * fieldB.w + 0.18 * grain.x;
+  let joint = fieldA.y + 0.26 * fieldB.y + 0.09 * grain.z;
+  let split = min(abs(seam), 2.3 * abs(joint));
+  let edge = 1.0 - smoothstep(0.002, 0.019, px);
+  let crack = (1.0 - smoothstep(0.0, 0.058 + px * 3.0, split)) * edge;
+  let lip = (1.0 - smoothstep(0.0, 0.071, abs(seam - 0.089))) * edge;
+  let relief = 0.36 * fieldA.xyz + 0.52 * fieldB.xyz + 0.68 * grain.xyz;
+  let slope = dip * (0.63 * lamina.z + 0.41 * lip);
+  let n = normalize(normal + relief + slope);
   let diffuse = max(dot(n, sun), 0.0);
   let bounce = reflect(ray, n);
   let glint = pow(max(0.0, dot(bounce, sun)), 96.0);
-  let sky = smoothstep(-0.21, 0.56, bounce.y);
+  let sky = smoothstep(-0.07, 0.70, bounce.y);
   let grazing = pow(1.0 - clamp(dot(n, -ray), 0.0, 1.0), 4.0);
-  let wet = vec3f(0.054, 0.105, 0.151) * (0.87 + 0.64 * grain.w + 0.24 * n.y)
-          + vec3f(0.12, 0.14, 0.18) * sky * (0.88 + 1.53 * grazing)
-          + gold * (0.12 * diffuse + 0.78 * glint);
-  let vein = 1.0 - smoothstep(0.0, 0.026 + px * 2.0, abs(grain.y - 0.12));
-  let mineral = vec3f(0.60, 0.55, 0.48) + vec3f(0.37, 0.29, 0.23) * grain.x
-              + 0.20 * grain.w + 0.11 * vein;
-  let dry = mineral * (vec3f(0.66, 0.71, 0.79) + n.y * 0.21 + gold * diffuse * 0.60);
-  let height = point.y + 0.109 * fieldA.z + 0.037 * fieldB.y + 0.014 * chips.x;
-  let stone = mix(wet, dry, smoothstep(0.32, 0.49, height));
+  let cavity = (1.0 - 0.65 * crack) * (0.86 + 0.14 * smoothstep(-0.2, 0.0, grain.y));
+  let wet = vec3f(0.058, 0.095, 0.126) * (0.89 + 0.63 * fieldB.w + 0.28 * n.y)
+          + vec3f(0.14, 0.17, 0.21) * sky * (0.71 + 1.65 * grazing + 0.53 * lip)
+          + gold * (0.14 * diffuse + 0.78 * glint);
+  let mineral = vec3f(0.61, 0.56, 0.49) + vec3f(0.32, 0.23, 0.11) * fieldA.x
+              + 0.28 * lamina.y + 0.29 * grain.w + 0.21 * lip;
+  let dry = mineral * (vec3f(0.58, 0.61, 0.66) + n.y * 0.30 + gold * diffuse * 0.63);
+  let height = point.y + 0.13 * fieldA.z + 0.048 * fieldB.y + 0.021 * grain.x;
+  let stone = mix(wet, dry, smoothstep(0.32, 0.49, height)) * cavity;
   let tide = smoothstep(0.012, 0.047, height) * (1.0 - smoothstep(0.25, 0.31, height));
-  let colony = tide * smoothstep(-0.05, 0.17, fieldA.x + 0.21 * fieldB.z);
+  let spread = fieldA.x + 0.48 * fieldB.z + 0.24 * grain.y;
+  let colony = tide * smoothstep(-0.04, 0.18, spread);
   if (colony <= 0.0) { return stone; }
 
   // Project the individual shells and blades on the least foreshortened plane.
@@ -122,13 +137,20 @@ fn rockColor(point: vec3f, normal: vec3f, ray: vec3f, px: f32, id: f32) -> vec3f
   }
   uv += 0.006 * fieldB.xy + 0.0016 * chips.yz;
   let growth = smoothstep(0.142, 0.16, height + fieldA.w * 0.10 + fieldB.x * 0.033);
-  var life = vec3f(0.56, 0.53, 0.45);
+  // Once the individual shells merge, retain the larger clumps and the
+  // shadows between them. Fronds remain distinguishable a little longer.
+  let clumps = clamp(0.66 + 0.62 * fieldB.y + 1.24 * grain.z + 0.42 * lamina.w, 0.1, 1.4);
+  let coverage = cavity * clumps * (0.83 + 0.26 * n.y + 0.26 * diffuse);
+  var life = vec3f(0.49, 0.46, 0.39) * coverage;
   if (growth < 1.0 && px < 0.004) {
-    life = barnacles(uv, px, normalize(light + vec2f(0.0, 0.56)), grit);
+    let shells = barnacles(uv, px, normalize(light + vec2f(0.0, 0.56)), grit);
+    life = mix(shells, life, smoothstep(0.0007, 0.004, px));
   }
   if (growth > 0.0) {
-    var weed = vec3f(0.23, 0.27, 0.13);
-    if (px < 0.005) { weed = rockWeed(uv, px, grit); }
+    var weed = vec3f(0.20, 0.24, 0.12) * coverage + sky * 0.06;
+    if (px < 0.005) {
+      weed = mix(rockWeed(uv, grit), weed, smoothstep(0.001, 0.005, px));
+    }
     life = mix(life, weed, growth);
   }
   return mix(stone, life * (0.97 + 0.22 * diffuse), colony);

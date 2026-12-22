@@ -1,28 +1,34 @@
 export const sandWGSL = /* wgsl */ `
 fn sandColor(p: vec2f, px: f32, wet: f32, grain: vec4f) -> vec3f {
-  let dunes = roughness(p * vec2f(0.83, 0.54), px);
-  let grit = band(p * 78.0, px * 78.0);
+  let dunes = roughness(p * vec2f(0.83, 0.66), px);
   let drift = band(p * vec2f(2.1, 3.8), px * 3.8);
+  let scuff = band(p * vec2f(8.9, 12.3) + 0.65 * drift.xy, px * 12.3);
+  let grains = band(mat2x2f(31.0, 18.0, -18.0, 31.0) * p + drift.zw, px * 36.0);
+  let grit = band(p * 78.0 + scuff.xy, px * 78.0);
 
   // Two trains of crests meet and fork as the wind changes direction.
-  let phase = dot(p, vec2f(42.0, -5.3)) + 8.2 * dunes.x + 2.7 * dunes.z
-              + drift.y * 0.73 + grit.x * 0.16;
-  let crosswind = dot(p, vec2f(35.1, -10.4)) + 7.2 * dunes.w + drift.z * 0.42;
-  let face = mix(cos(phase), cos(crosswind), smoothstep(0.035, 0.22, dunes.y));
-  let shadow = smoothstep(0.42, 0.98, face + 0.22 * drift.x);
+  let phase = dot(p, vec2f(42.0, -5.3)) + 11.3 * dunes.x + 3.9 * dunes.z
+              + 2.75 * drift.y + 0.75 * scuff.z + 0.23 * grains.x;
+  let crosswind = dot(p, vec2f(35.1, -10.4)) + 8.9 * dunes.w + 2.3 * drift.z + 0.57 * scuff.y;
+  let change = smoothstep(-0.04, 0.18, dunes.y + 0.19 * drift.w);
+  let face = mix(cos(phase), cos(crosswind), change);
+  let slope = mix(sin(phase), sin(crosswind), change);
+  let eroded = face + 0.32 * drift.x + 0.28 * scuff.w + 0.21 * grains.y + 0.18 * grit.x;
+  let shadow = smoothstep(0.26, 1.1, eroded) + 0.105 * slope;
   let relief = (1.0 - smoothstep(0.009, 0.056, px)) * (1.0 - wet);
   let lee = mix(0.24, shadow, relief);
   let loose = mix(vec3f(0.637, 0.502, 0.349), vec3f(0.385, 0.321, 0.263), lee);
   let sand = mix(loose, vec3f(0.354, 0.258, 0.209), wet);
-  let streaks = 0.18 * dunes.z + 0.081 * drift.w + 0.09 * grit.w;
+  let streaks = 0.17 * dunes.z + 0.075 * drift.w + 0.066 * scuff.x;
 
   // Resolve the coarser grains first, down to individual mineral flecks near the eye.
   let fine = band(mat2x2f(397.0, 259.0, -259.0, 397.0) * p + 1.9 * drift.xy, px * 474.0);
   let dust = band(1130.0 * p + 1.7 * grit.xy, px * 1130.0);
-  let quartz = grain.y * 0.19 + fine.y * 0.29 + dust.w * 0.37;
-  let gritShadow = smoothstep(0.25, 0.49, grain.x + fine.z * 0.76 + grit.y * 0.4);
-  let particles = quartz - 0.16 * gritShadow + 0.11 * fine.x;
-  return sand + vec3f(streaks + particles * (1.0 - 0.36 * wet));
+  let quartz = grain.y * 0.24 + fine.y * 0.29 + dust.w * 0.37;
+  let gritShadow = smoothstep(0.27, 0.54, grain.x + fine.z * 0.76 + grit.y * 0.68 + grains.w * 0.43);
+  let coarse = 0.18 * grit.w + 0.12 * grains.z;
+  let particles = coarse + quartz - 0.17 * gritShadow + 0.11 * fine.x;
+  return sand + vec3f(streaks + particles * (1.0 - 0.54 * wet));
 }
 
 fn strandMaterial(q: vec3f, light: vec3f, eye: vec3f, id: vec4f, width: f32) -> vec3f {
